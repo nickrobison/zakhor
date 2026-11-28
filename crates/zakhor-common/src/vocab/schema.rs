@@ -26,21 +26,100 @@ impl ClassDef {
     }
 }
 
+/// A class reference used as a property domain or range.
+///
+/// `ClassRef::Resource` means the term can link an instance IRI or an embedded
+/// literal; concrete Zakhor classes name a domain or range instance class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassRef {
+    Resource,
+    Entity,
+    Decision,
+    Project,
+    Repository,
+    Issue,
+    Constraint,
+    Observation,
+    ToolCall,
+    CodeContainer,
+    CodeSymbol,
+}
+
+impl ClassRef {
+    /// Turtle-style token for this class reference, e.g. `rdfs:Resource` or `zakhor:Decision`.
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::Resource => "rdfs:Resource",
+            Self::Entity => "zakhor:Entity",
+            Self::Decision => "zakhor:Decision",
+            Self::Project => "zakhor:Project",
+            Self::Repository => "zakhor:Repository",
+            Self::Issue => "zakhor:Issue",
+            Self::Constraint => "zakhor:Constraint",
+            Self::Observation => "zakhor:Observation",
+            Self::ToolCall => "zakhor:ToolCall",
+            Self::CodeContainer => "zakhor:CodeContainer",
+            Self::CodeSymbol => "zakhor:CodeSymbol",
+        }
+    }
+}
+
+/// An XSD datatype used as a property range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XsdToken {
+    String,
+    Integer,
+    Double,
+    Boolean,
+    Date,
+    DateTime,
+}
+
+impl XsdToken {
+    /// Turtle-style token for this datatype, e.g. `xsd:string`.
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::String => "xsd:string",
+            Self::Integer => "xsd:integer",
+            Self::Double => "xsd:double",
+            Self::Boolean => "xsd:boolean",
+            Self::Date => "xsd:date",
+            Self::DateTime => "xsd:dateTime",
+        }
+    }
+}
+
+/// The range of a property: either a class or an XSD datatype.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropertyRange {
+    Class(ClassRef),
+    Xsd(XsdToken),
+}
+
+impl PropertyRange {
+    /// Turtle-style token for this range, e.g. `zakhor:Entity` or `xsd:string`.
+    pub fn token(&self) -> &'static str {
+        match self {
+            Self::Class(class_ref) => class_ref.token(),
+            Self::Xsd(xsd_token) => xsd_token.token(),
+        }
+    }
+}
+
 /// A property declared in the ontology.
 ///
-/// `domain`/`range` use Turtle-style tokens (`rdfs:Resource`, `zakhor:Decision`,
-/// `xsd:string`, `xsd:integer`, …); `rdfs:Resource` means the predicate can
-/// link an instance IRI or an embedded literal.
+/// `domain`/`range` are typed (see [`ClassRef`] and [`PropertyRange`]); the
+/// stringly-typed Turtle tokens are only materialized via [`PropertyRange::token`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PropertyDef {
     /// Local name under [`ZAKHOR_NS`], e.g. `hasEntity`.
     pub name: &'static str,
     /// Human-readable label, e.g. `hasEntity`.
     pub label: &'static str,
-    /// Domain token, e.g. `rdfs:Resource` or `zakhor:Decision`.
-    pub domain: &'static str,
-    /// Range token, e.g. `xsd:string` or `zakhor:Entity`.
-    pub range: &'static str,
+    /// Domain class, e.g. [`ClassRef::Resource`] or [`ClassRef::Decision`].
+    pub domain: ClassRef,
+    /// Range class or datatype, e.g. [`PropertyRange::Class`] or [`PropertyRange::Xsd`].
+    pub range: PropertyRange,
 }
 
 impl PropertyDef {
@@ -99,152 +178,164 @@ pub const PROPERTIES: &[PropertyDef] = &[
     PropertyDef {
         name: "hasEntity",
         label: "hasEntity",
-        domain: "rdfs:Resource",
-        range: "zakhor:Entity",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Class(ClassRef::Entity),
     },
     PropertyDef {
         name: "hasRelation",
         label: "hasRelation",
-        domain: "rdfs:Resource",
-        range: "rdfs:Resource",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Class(ClassRef::Resource),
     },
     PropertyDef {
         name: "provenanceGraph",
         label: "provenanceGraph",
-        domain: "rdfs:Resource",
-        range: "rdfs:Resource",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Class(ClassRef::Resource),
     },
     PropertyDef {
         name: "decisionContext",
         label: "decisionContext",
-        domain: "zakhor:Decision",
-        range: "xsd:string",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "decisionOutcome",
         label: "decisionOutcome",
-        domain: "zakhor:Decision",
-        range: "xsd:string",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "alternative",
         label: "alternative",
-        domain: "zakhor:Decision",
-        range: "xsd:string",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "decisionRationale",
         label: "decisionRationale",
-        domain: "zakhor:Decision",
-        range: "xsd:string",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "decisionStatus",
         label: "decisionStatus",
-        domain: "zakhor:Decision",
-        range: "xsd:string",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "conflictsWith",
         label: "conflictsWith",
-        domain: "zakhor:Decision",
-        range: "rdfs:Resource",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Class(ClassRef::Resource),
     },
     PropertyDef {
         name: "dependsOn",
         label: "dependsOn",
-        domain: "zakhor:Decision",
-        range: "rdfs:Resource",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Class(ClassRef::Resource),
     },
     PropertyDef {
         name: "supersedes",
         label: "supersedes",
-        domain: "zakhor:Decision",
-        range: "rdfs:Resource",
+        domain: ClassRef::Decision,
+        range: PropertyRange::Class(ClassRef::Resource),
     },
     PropertyDef {
         name: "belongsToProject",
         label: "belongsToProject",
-        domain: "rdfs:Resource",
-        range: "zakhor:Project",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Class(ClassRef::Project),
     },
     PropertyDef {
         name: "belongsToRepository",
         label: "belongsToRepository",
-        domain: "rdfs:Resource",
-        range: "zakhor:Repository",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Class(ClassRef::Repository),
     },
     PropertyDef {
         name: "evidenceFor",
         label: "evidenceFor",
-        domain: "rdfs:Resource",
-        range: "rdfs:Resource",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Class(ClassRef::Resource),
     },
     PropertyDef {
         name: "toolName",
         label: "toolName",
-        domain: "zakhor:ToolCall",
-        range: "xsd:string",
+        domain: ClassRef::ToolCall,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "toolArguments",
         label: "toolArguments",
-        domain: "zakhor:ToolCall",
-        range: "xsd:string",
+        domain: ClassRef::ToolCall,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "sessionId",
         label: "sessionId",
-        domain: "zakhor:ToolCall",
-        range: "xsd:string",
+        domain: ClassRef::ToolCall,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "timestamp",
         label: "timestamp",
-        domain: "zakhor:ToolCall",
-        range: "xsd:integer",
+        domain: ClassRef::ToolCall,
+        range: PropertyRange::Xsd(XsdToken::Integer),
     },
     PropertyDef {
         name: "graphImportance",
         label: "graphImportance",
-        domain: "rdfs:Resource",
-        range: "xsd:double",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Xsd(XsdToken::Double),
     },
     PropertyDef {
         name: "provenanceQuality",
         label: "provenanceQuality",
-        domain: "rdfs:Resource",
-        range: "xsd:double",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Xsd(XsdToken::Double),
     },
     PropertyDef {
         name: "codeLocation",
         label: "codeLocation",
-        domain: "rdfs:Resource",
-        range: "rdfs:Resource",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Class(ClassRef::Resource),
     },
     PropertyDef {
         name: "codeLanguage",
         label: "codeLanguage",
-        domain: "zakhor:CodeContainer",
-        range: "xsd:string",
+        domain: ClassRef::CodeContainer,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "codeSymbolKind",
         label: "codeSymbolKind",
-        domain: "zakhor:CodeSymbol",
-        range: "xsd:string",
+        domain: ClassRef::CodeSymbol,
+        range: PropertyRange::Xsd(XsdToken::String),
     },
     PropertyDef {
         name: "codeLineStart",
         label: "codeLineStart",
-        domain: "zakhor:CodeSymbol",
-        range: "xsd:integer",
+        domain: ClassRef::CodeSymbol,
+        range: PropertyRange::Xsd(XsdToken::Integer),
     },
     PropertyDef {
         name: "tombstone",
         label: "tombstone",
-        domain: "rdfs:Resource",
-        range: "xsd:boolean",
+        domain: ClassRef::Resource,
+        range: PropertyRange::Xsd(XsdToken::Boolean),
+    },
+    PropertyDef {
+        name: "observationContent",
+        label: "observationContent",
+        domain: ClassRef::Observation,
+        range: PropertyRange::Xsd(XsdToken::String),
+    },
+    PropertyDef {
+        name: "observationCreatedAt",
+        label: "observationCreatedAt",
+        domain: ClassRef::Observation,
+        range: PropertyRange::Xsd(XsdToken::DateTime),
     },
 ];
 
@@ -262,7 +353,7 @@ pub fn fnv1a64(input: &str) -> u64 {
 const LAST_MODIFIED_EPOCH_SECS: i64 = 1_767_225_600; // 2026-01-01T00:00:00Z
 const LAST_MODIFIED_WINDOW_SECS: u64 = 316_224_000; // ~10 years
 
-/// Civil-from-days algorithm (Howard Hinnant's) — days since 1970-01-01 → (y, m, d).
+/// Civil-from-days algorithm (Howard Hinnant) — days since 1970-01-01 → (y, m, d).
 fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
     let z = days_since_epoch + 719_468;
     let era = z.div_euclid(146_097);
@@ -302,7 +393,10 @@ pub fn canonical_schema_hash(relation_labels: &[String]) -> u64 {
     for prop in PROPERTIES {
         content.push_str(&format!(
             "property {} label {} domain {} range {}\n",
-            prop.name, prop.label, prop.domain, prop.range
+            prop.name,
+            prop.label,
+            prop.domain.token(),
+            prop.range.token()
         ));
     }
     for label in relation_labels {
@@ -355,6 +449,36 @@ mod tests {
         assert_ne!(
             ontology_last_modified(&labels),
             ontology_last_modified(&other_labels)
+        );
+    }
+
+    #[test]
+    fn class_refs_round_trip_through_tokens() {
+        assert_eq!(ClassRef::Resource.token(), "rdfs:Resource");
+        assert_eq!(ClassRef::Decision.token(), "zakhor:Decision");
+        assert_eq!(ClassRef::CodeSymbol.token(), "zakhor:CodeSymbol");
+    }
+
+    #[test]
+    fn xsd_tokens_round_trip_through_tokens() {
+        assert_eq!(XsdToken::String.token(), "xsd:string");
+        assert_eq!(XsdToken::Integer.token(), "xsd:integer");
+        assert_eq!(XsdToken::Double.token(), "xsd:double");
+        assert_eq!(XsdToken::Boolean.token(), "xsd:boolean");
+        assert_eq!(XsdToken::Date.token(), "xsd:date");
+        assert_eq!(XsdToken::DateTime.token(), "xsd:dateTime");
+    }
+
+    #[test]
+    fn property_ranges_resolve_to_their_tokens() {
+        assert_eq!(
+            PropertyRange::Class(ClassRef::Entity).token(),
+            "zakhor:Entity"
+        );
+        assert_eq!(PropertyRange::Xsd(XsdToken::Double).token(), "xsd:double");
+        assert_eq!(
+            PropertyRange::Class(ClassRef::Resource).token(),
+            "rdfs:Resource"
         );
     }
 }

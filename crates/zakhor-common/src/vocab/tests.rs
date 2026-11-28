@@ -514,6 +514,11 @@ fn test_canonical_schema_covers_all_vocabulary_properties() {
         ("codeSymbolKind", code_symbol_kind_iri().as_str()),
         ("codeLineStart", code_line_start_iri().as_str()),
         ("tombstone", tombstone_iri().as_str()),
+        ("observationContent", observation_content_iri().as_str()),
+        (
+            "observationCreatedAt",
+            observation_created_at_iri().as_str(),
+        ),
     ];
     for (name, iri) in expected {
         assert!(

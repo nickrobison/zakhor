@@ -115,16 +115,16 @@ fn test_ontology_file_has_all_canonical_properties() {
             prop.name
         );
         assert!(
-            ttl.contains(&format!("rdfs:domain {}", prop.domain)),
+            ttl.contains(&format!("rdfs:domain {}", prop.domain.token())),
             "missing domain for {} (expected {})",
             prop.name,
-            prop.domain
+            prop.domain.token()
         );
         assert!(
-            ttl.contains(&format!("rdfs:range {}", prop.range)),
+            ttl.contains(&format!("rdfs:range {}", prop.range.token())),
             "missing range for {} (expected {})",
             prop.name,
-            prop.range
+            prop.range.token()
         );
     }
 }
