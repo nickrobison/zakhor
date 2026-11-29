@@ -27,32 +27,34 @@ pub struct ScoredEntity {
 /// Compute graph importance for all entities in the store.
 ///
 /// For each entity, counts the number of unique entities reachable within
-/// 2 hops (excluding the entity itself).  The result is sorted by descending
-/// connectivity.
+/// 2 hops (excluding the entity itself). The result is sorted by descending
+/// connectivity. Importance is normalised to the range 0.0..=1.0 by dividing
+/// by the highest observed connectivity (or 0.0 when nothing is connected).
 pub fn compute_importance(conn: &SparqlConnection) -> Result<Vec<ScoredEntity>, String> {
-    // Step 1: Collect all entity URIs that have a rdfs:label
     let entities = list_labeled_entities(conn)?;
-    if entities.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let max_score = entities.len() as f64;
+    let counts = fetch_all_2hop_counts(conn)?;
 
     let mut scored: Vec<ScoredEntity> = Vec::with_capacity(entities.len());
-
+    let mut max_score: f64 = 0.0;
     for (uri, label) in &entities {
-        let connectivity = count_2hop_connections(conn, uri)?;
-        let importance = if max_score > 0.0 {
-            connectivity as f64 / max_score
-        } else {
-            0.0
-        };
+        let connectivity = counts.get(uri).copied().unwrap_or(0) as f64;
+        if connectivity > max_score {
+            max_score = connectivity;
+        }
         scored.push(ScoredEntity {
             uri: uri.clone(),
             label: label.clone(),
-            connectivity,
-            importance,
+            connectivity: counts.get(uri).copied().unwrap_or(0),
+            importance: 0.0,
         });
+    }
+
+    for entity in &mut scored {
+        entity.importance = if max_score > 0.0 {
+            entity.connectivity as f64 / max_score
+        } else {
+            0.0
+        };
     }
 
     // Sort by connectivity descending
@@ -60,44 +62,54 @@ pub fn compute_importance(conn: &SparqlConnection) -> Result<Vec<ScoredEntity>, 
     Ok(scored)
 }
 
-/// Count how many other labeled entities are reachable from `uri` within
+/// Count how many other entities are reachable from any labeled entity within
 /// 2 SPARQL hops.
-fn count_2hop_connections(conn: &SparqlConnection, uri: &Iri<String>) -> Result<u64, String> {
-    let safe = uri.as_str().replace('>', "");
-    let sparql = format!(
-        r#"PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+///
+/// Single bulk query returning distinct (entity, connected) pairs — one query
+/// for the whole store instead of one per entity.
+fn fetch_all_2hop_counts(conn: &SparqlConnection) -> Result<HashMap<Iri<String>, u64>, String> {
+    let sparql = r#"PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT (COUNT(DISTINCT ?connected) AS ?count) WHERE {{
-  {{
-    <{id}> ?p1 ?connected .
-    FILTER(isIRI(?connected))
-  }} UNION {{
-    ?connected ?p2 <{id}> .
-    FILTER(isIRI(?connected))
-  }} UNION {{
-    <{id}> ?p3 ?mid .
+SELECT DISTINCT ?entity ?connected WHERE {
+  ?entity rdfs:label ?label .
+  {
+    ?entity ?p1 ?connected .
+    FILTER (?connected != ?entity)
+  } UNION {
+    ?connected ?p2 ?entity .
+    FILTER (?connected != ?entity)
+  } UNION {
+    ?entity ?p3 ?mid .
     ?mid ?p4 ?connected .
-    FILTER(isIRI(?mid) && isIRI(?connected))
-  }}
-  FILTER(?connected != <{id}>)
-}}"#,
-        id = safe,
-    );
+    FILTER (?entity != ?mid && ?entity != ?connected && ?mid != ?connected)
+  }
+}"#
+    .to_string();
 
     let cursor = conn
         .query(&sparql, None::<&Cancellable>)
         .map_err(|e| format!("2-hop query failed: {e}"))?;
 
-    let mut count: u64 = 0;
+    let mut counts: HashMap<Iri<String>, u64> = HashMap::new();
     while cursor
         .next(None::<&Cancellable>)
         .map_err(|e| format!("Cursor error: {e}"))?
     {
-        count = cursor.integer(0).max(0) as u64;
+        let Some(entity) = cursor.string(0) else {
+            continue;
+        };
+        let Some(connected) = cursor.string(1) else {
+            continue;
+        };
+        let Ok(entity_iri) = Iri::parse(entity.to_string()) else {
+            continue;
+        };
+        let Ok(_connected_iri) = Iri::parse(connected.to_string()) else {
+            continue;
+        };
+        *counts.entry(entity_iri).or_insert(0) += 1;
     }
-
-    // If we can't query, return 0 rather than failing
-    Ok(count)
+    Ok(counts)
 }
 
 /// List all entities with an `rdfs:label`.
@@ -148,34 +160,46 @@ pub fn compute_provenance_quality(
     conn: &SparqlConnection,
     entity_uri: &Iri<String>,
 ) -> Result<f64, String> {
-    let safe = entity_uri.as_str().replace('>', "");
+    let quality_map = compute_provenance_quality_map(conn)?;
+    Ok(quality_map.get(entity_uri).copied().unwrap_or(0.0))
+}
+
+/// Compute provenance quality for every entity in one batched query.
+///
+/// Single GROUP BY query counting decisions per entity — avoids the
+/// per-result/per-entity N+1 query pattern.
+pub fn compute_provenance_quality_map(
+    conn: &SparqlConnection,
+) -> Result<HashMap<Iri<String>, f64>, String> {
     let sparql = format!(
         r#"PREFIX zakhor: <{ns}>
-
-SELECT (COUNT(?decision) AS ?count) WHERE {{
-  {{ ?decision zakhor:provenanceGraph <{id}> . }}
+SELECT ?entity (COUNT(?decision) AS ?count) WHERE {{
+  {{ ?decision zakhor:provenanceGraph ?entity . }}
   UNION
-  {{ ?decision zakhor:evidenceFor <{id}> . }}
-}}"#,
+  {{ ?decision zakhor:evidenceFor ?entity . }}
+}} GROUP BY ?entity"#,
         ns = Prefix::ZAKHOR,
-        id = safe,
     );
 
     let cursor = conn
         .query(&sparql, None::<&Cancellable>)
         .map_err(|e| format!("Provenance query failed: {e}"))?;
 
-    let mut count: i64 = 0;
+    let mut map: HashMap<Iri<String>, f64> = HashMap::new();
     while cursor
         .next(None::<&Cancellable>)
         .map_err(|e| format!("Cursor error: {e}"))?
     {
-        count = cursor.integer(0);
+        let Some(entity) = cursor
+            .string(0)
+            .and_then(|s| Iri::parse(s.to_string()).ok())
+        else {
+            continue;
+        };
+        let count = cursor.integer(1);
+        map.insert(entity, (count as f64).min(10.0) / 10.0);
     }
-
-    // Normalise: 0 evidence → 0.0, 10+ evidence → 1.0 (sigmoid-like clamp)
-    let score = (count as f64).min(10.0) / 10.0;
-    Ok(score)
+    Ok(map)
 }
 
 /// Combine graph importance and provenance quality into a single ranking score.
@@ -189,6 +213,11 @@ pub fn compute_combined_score(
     provenance_weight: f64,
 ) -> f64 {
     graph_importance * graph_weight + provenance_quality * provenance_weight
+}
+
+/// Boost applied to a hybrid search score from graph importance + provenance.
+pub fn ranking_boost(graph_importance: f64, provenance_quality: f64) -> f64 {
+    1.0 + graph_importance * 0.3 + provenance_quality * 0.2
 }
 
 // ---------------------------------------------------------------------------
@@ -210,20 +239,28 @@ pub fn rank_search_results(
         return Ok(Vec::new());
     }
 
+    let importance = compute_importance(conn)?;
+    let importance_by_uri: HashMap<Iri<String>, f64> = importance
+        .into_iter()
+        .map(|e| (e.uri.clone(), e.importance))
+        .collect();
+
+    let provenance_by_uri = compute_provenance_quality_map(conn)?;
+
     let mut ranked: Vec<ScoredDoc> = Vec::with_capacity(raw_results.len());
     for doc in raw_results {
         let (graph_score, provenance_score) = match Iri::parse(doc.id.clone()) {
             Ok(entity_iri) => {
-                let provenance_quality =
-                    compute_provenance_quality(conn, &entity_iri).unwrap_or(0.0);
-                (provenance_quality, provenance_quality)
+                let provenance_quality = provenance_by_uri.get(&entity_iri).copied().unwrap_or(0.0);
+                let graph_score = importance_by_uri.get(&entity_iri).copied().unwrap_or(0.0);
+                (graph_score, provenance_quality)
             }
             Err(e) => {
                 tracing::warn!(id = %doc.id, error = %e, "Skipping ranking boosts for invalid entity URI");
                 (0.0, 0.0)
             }
         };
-        let boost = 1.0 + graph_score * 0.3 + provenance_score * 0.2;
+        let boost = ranking_boost(graph_score, provenance_score);
         ranked.push(ScoredDoc {
             id: doc.id,
             score: doc.score * boost,

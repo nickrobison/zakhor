@@ -5371,6 +5371,7 @@ dependencies = [
  "ort",
  "quickcheck",
  "quickcheck_macros",
+ "serde",
  "tantivy",
  "tracing",
  "tracker-rs",

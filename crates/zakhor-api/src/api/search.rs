@@ -67,7 +67,6 @@ pub async fn search(
     let resp = run_search(state.sync_manager().map(std::sync::Arc::as_ref), &request)
         .map_err(ApiError::from)?;
     Ok(Json(resp))
-}
 
 #[cfg(test)]
 mod tests {

@@ -1,13 +1,27 @@
 use super::simd::cosine_similarity;
 use crate::semantic::ScoredDoc;
 use fastembed::{EmbeddingModel, InitOptions, TextEmbedding};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+/// Version of the persisted semantic snapshot format.
+///
+/// Bump when the on-disk layout changes so stale snapshots can be detected and
+/// discarded rather than misread.
+const SNAPSHOT_VERSION: u32 = 1;
 
 /// A stored document: its id, its embedding, and the text it was derived from.
 ///
 /// The text is retained so that [`ScoredDoc`] results can carry their content.
 /// Without it a semantic hit can only report an opaque id.
 pub(crate) type SemanticEntry = (String, Vec<f32>, String);
+
+/// Versioned envelope for the persisted semantic vector snapshot.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct SemanticSnapshot {
+    version: u32,
+    vectors: Vec<SemanticEntry>,
+}
 
 /// Rank `entries` against `query_vec` by cosine similarity, best first.
 ///
@@ -100,8 +114,8 @@ impl SemanticIndex {
 
     /// Embed `text` and store the vector under `id`.
     ///
-    /// Calling this with the same `id` appends a duplicate entry;
-    /// deduplication is the caller's responsibility.
+    /// Idempotent: re-adding the same `id` replaces the existing entry rather
+    /// than appending a duplicate.
     pub fn add(&mut self, id: &str, text: &str) -> Result<(), String> {
         let embeddings = self
             .model
@@ -110,27 +124,50 @@ impl SemanticIndex {
         let embedding = embeddings
             .into_iter()
             .next()
-            .expect("embedding should produce exactly one vector");
-        self.vectors
-            .push((id.to_string(), embedding, text.to_string()));
+            .ok_or_else(|| format!("Embedding failed: no vector produced for {}", id))?;
+        if let Some(existing) = self.vectors.iter_mut().find(|(eid, _, _)| eid == id) {
+            existing.0 = id.to_string();
+            existing.1 = embedding;
+            existing.2 = text.to_string();
+        } else {
+            self.vectors
+                .push((id.to_string(), embedding, text.to_string()));
+        }
         Ok(())
+    }
+
+    /// Remove the entry for `id`, if present.
+    pub fn remove(&mut self, id: &str) -> bool {
+        let before = self.vectors.len();
+        self.vectors.retain(|(eid, _, _)| eid != id);
+        self.vectors.len() != before
+    }
+
+    /// Drop all entries.
+    pub fn clear(&mut self) {
+        self.vectors.clear();
     }
 
     /// Search the index by cosine similarity.
     ///
     /// Returns up to `limit` results sorted by descending score.
-    /// Returns an empty vec when the index is empty.
-    pub fn search(&mut self, query: &str, limit: usize) -> Vec<ScoredDoc> {
+    /// Returns an empty vec when the index is empty. Embedding failures are
+    /// surfaced as errors rather than silently degrading to no results.
+    pub fn search(&mut self, query: &str, limit: usize) -> Result<Vec<ScoredDoc>, String> {
         if self.vectors.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
 
-        let query_vec = match self.model.embed(vec![query.to_string()], None) {
-            Ok(mut embeddings) => embeddings.swap_remove(0),
-            Err(_) => return Vec::new(),
-        };
+        let query_vec = self
+            .model
+            .embed(vec![query.to_string()], None)
+            .map_err(|e| format!("Embedding failed: {}", e))?;
+        let query_vec = query_vec
+            .into_iter()
+            .next()
+            .ok_or_else(|| format!("Embedding failed: no vector produced for query {}", query))?;
 
-        rank_by_similarity(&self.vectors, &query_vec, limit)
+        Ok(rank_by_similarity(&self.vectors, &query_vec, limit))
     }
 
     /// Number of vectors currently in the index.
@@ -145,19 +182,38 @@ impl SemanticIndex {
     }
 
     /// Persist the vector index to disk via bincode.
+    ///
+    /// The write is versioned and atomic (temp file + rename) so a crash or an
+    /// older build never leaves a half-written snapshot behind.
     pub fn snapshot(&self) -> Result<(), String> {
-        let data =
-            bincode::serialize(&self.vectors).map_err(|e| format!("Serialize failed: {}", e))?;
-        std::fs::write(&self.snapshot_path, data)
-            .map_err(|e| format!("Write snapshot failed: {}", e))
+        let snapshot = SemanticSnapshot {
+            version: SNAPSHOT_VERSION,
+            vectors: self.vectors.clone(),
+        };
+        let data = bincode::serialize(&snapshot).map_err(|e| format!("Serialize failed: {}", e))?;
+        let tmp_path = self.snapshot_path.with_file_name("vectors.bin.tmp");
+        std::fs::write(&tmp_path, data).map_err(|e| format!("Write snapshot failed: {}", e))?;
+        std::fs::rename(&tmp_path, &self.snapshot_path)
+            .map_err(|e| format!("Rename snapshot failed: {}", e))?;
+        Ok(())
     }
 
-    /// Restore the vector index from a bincode snapshot on disk.
+    /// Restore the vector index from a versioned bincode snapshot on disk.
+    ///
+    /// A missing, unreadable, or version-mismatched snapshot is an error so the
+    /// caller can start from an empty index rather than misreading stale data.
     pub fn load(&mut self) -> Result<(), String> {
         let data = std::fs::read(&self.snapshot_path)
             .map_err(|e| format!("Read snapshot failed: {}", e))?;
-        self.vectors =
+        let snapshot: SemanticSnapshot =
             bincode::deserialize(&data).map_err(|e| format!("Deserialize failed: {}", e))?;
+        if snapshot.version != SNAPSHOT_VERSION {
+            return Err(format!(
+                "Snapshot version mismatch: expected {}, found {}",
+                SNAPSHOT_VERSION, snapshot.version
+            ));
+        }
+        self.vectors = snapshot.vectors;
         Ok(())
     }
 

@@ -78,6 +78,34 @@ fn test_sync_observation_adds_to_lexical() {
     let _ = std::fs::remove_dir_all(&path);
 }
 
+/// Re-adding the same observation id must upsert, not duplicate.
+#[test]
+fn test_sync_observation_does_not_duplicate_on_resync() {
+    let path = test_db_path();
+    let mgr = IndexSyncManager::new(&path, false, test_models_cache_dir())
+        .expect("Failed to create sync manager");
+
+    mgr.sync_observation("dup-id", "first version of the note", &[])
+        .expect("First sync");
+    mgr.sync_observation("dup-id", "second version of the note", &[])
+        .expect("Second sync");
+
+    let num_docs = mgr.lexical.num_docs().expect("num_docs should succeed");
+    assert_eq!(
+        num_docs, 1,
+        "re-ingesting the same id must not duplicate the doc"
+    );
+
+    let results = mgr
+        .lexical
+        .search("second version", 10)
+        .expect("Search failed");
+    assert!(!results.is_empty(), "Expected results for updated text");
+    assert_eq!(results[0].id, "dup-id");
+
+    let _ = std::fs::remove_dir_all(&path);
+}
+
 #[test]
 fn test_sync_observation_with_entity_refs() {
     let path = test_db_path();

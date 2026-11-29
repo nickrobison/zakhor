@@ -47,21 +47,30 @@ pub fn start_background_workers(conn: SparqlConnection, config: BackgroundConfig
         loop {
             tokio::select! {
                 _ = rank_timer.tick() => {
-                    if let Err(e) = refresh_ranking(&conn) {
-                        tracing::warn!("Background ranking refresh failed: {e}");
+                    let refresh_conn = conn.clone();
+                    let join = tokio::task::spawn_blocking(move || refresh_ranking(&refresh_conn)).await;
+                    match join {
+                        Err(e) => tracing::warn!("Background ranking refresh task failed: {e}"),
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => tracing::warn!("Background ranking refresh failed: {e}"),
                     }
                 }
                 _ = cleanup_timer.tick() => {
-                    match cleanup_stale_data(&conn) {
-                        Ok(outcome) if outcome.tombstoned > 0 || outcome.stale > 0 => {
-                            tracing::info!(
-                                "Cleanup pass: tombstoned {} superseded decisions, {} stale",
-                                outcome.tombstoned,
-                                outcome.stale
-                            );
+                    let cleanup_conn = conn.clone();
+                    let join =
+                        tokio::task::spawn_blocking(move || cleanup_stale_data(&cleanup_conn)).await;
+                    match join {
+                        Err(e) => tracing::warn!("Background cleanup task failed: {e}"),
+                        Ok(Ok(outcome)) => {
+                            if outcome.tombstoned > 0 || outcome.stale > 0 {
+                                tracing::info!(
+                                    "Cleanup pass: tombstoned {} superseded decisions, {} stale",
+                                    outcome.tombstoned,
+                                    outcome.stale
+                                );
+                            }
                         }
-                        Ok(_) => {}
-                        Err(e) => tracing::warn!("Background cleanup failed: {e}"),
+                        Ok(Err(e)) => tracing::warn!("Background cleanup failed: {e}"),
                     }
                 }
                 _ = shutdown_clone.notified() => {
