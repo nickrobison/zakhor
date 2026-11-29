@@ -480,7 +480,9 @@ fn test_canonical_schema_covers_all_vocabulary_classes() {
     ];
     for (name, iri) in expected {
         assert!(
-            CLASSES.iter().any(|c| c.name == name && c.iri() == iri),
+            CLASSES
+                .iter()
+                .any(|c| c.name == name && c.iri().as_str() == iri),
             "canonical schema must declare class {name} at {iri}"
         );
     }
@@ -522,7 +524,9 @@ fn test_canonical_schema_covers_all_vocabulary_properties() {
     ];
     for (name, iri) in expected {
         assert!(
-            PROPERTIES.iter().any(|p| p.name == name && p.iri() == iri),
+            PROPERTIES
+                .iter()
+                .any(|p| p.name == name && p.iri().as_str() == iri),
             "canonical schema must declare property {name} at {iri}"
         );
     }

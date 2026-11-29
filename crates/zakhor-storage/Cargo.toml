@@ -10,6 +10,7 @@ zakhor-common = { workspace = true }
 gio = { workspace = true }
 tracker-rs = { workspace = true }
 oxrdf = { workspace = true }
+oxttl = { workspace = true }
 oxiri = { workspace = true }
 static-iref = { workspace = true }
 tracing = { workspace = true }

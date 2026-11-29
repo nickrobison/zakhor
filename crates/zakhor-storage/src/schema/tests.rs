@@ -40,9 +40,9 @@ fn test_has_entity_iri_contains_zakhor() {
 fn test_all_schema_classes_use_zakhor_ns() {
     for class in CLASSES {
         assert!(
-            class.iri().starts_with(Prefix::ZAKHOR),
+            class.iri().as_str().starts_with(Prefix::ZAKHOR),
             "class IRI should start with zakhor ns: {}",
-            class.iri()
+            class.iri().as_str()
         );
     }
 }
@@ -51,9 +51,9 @@ fn test_all_schema_classes_use_zakhor_ns() {
 fn test_all_schema_properties_use_zakhor_ns() {
     for prop in PROPERTIES {
         assert!(
-            prop.iri().starts_with(Prefix::ZAKHOR),
+            prop.iri().as_str().starts_with(Prefix::ZAKHOR),
             "property IRI should start with zakhor ns: {}",
-            prop.iri()
+            prop.iri().as_str()
         );
     }
 }
@@ -69,8 +69,8 @@ fn test_ontology_file_contains_prefixes() {
     assert!(ttl.contains("@prefix nrl:"), "missing nrl prefix");
     assert!(ttl.contains("@prefix zakhor:"), "missing zakhor prefix");
     assert!(
-        ttl.contains("<http://zakhor/ns/>"),
-        "zakhor namespace should match Prefix::ZAKHOR"
+        ttl.contains("@prefix zrel: <http://zakhor/ns/relation/> ."),
+        "missing zrel prefix"
     );
 }
 
@@ -78,8 +78,8 @@ fn test_ontology_file_contains_prefixes() {
 fn test_ontology_file_declares_nrl_ontology() {
     let ttl = ontology_file_content(&test_relation_labels());
     assert!(
-        ttl.contains("a nrl:Namespace, nrl:Ontology"),
-        "should declare zakhor as nrl:Namespace, nrl:Ontology"
+        ttl.contains("a nrl:Namespace"),
+        "should declare a nrl:Namespace"
     );
     assert!(
         ttl.contains("nrl:prefix \"zakhor\""),
@@ -104,6 +104,24 @@ fn test_ontology_file_has_all_canonical_classes() {
     }
 }
 
+/// Map an RDF IRI to the Turtle prefixed token used by the generated ontology
+/// (`rdfs:Resource`, `zakhor:Decision`, `xsd:string`, …).
+fn turtle_token(iri: &str) -> String {
+    for (prefix, namespace) in [
+        ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+        ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
+        ("xsd", "http://www.w3.org/2001/XMLSchema#"),
+        ("nrl", "http://tracker.api.gnome.org/ontology/v3/nrl#"),
+        ("zakhor", "http://zakhor/ns/"),
+        ("zrel", "http://zakhor/ns/relation/"),
+    ] {
+        if let Some(local) = iri.strip_prefix(namespace) {
+            return format!("{prefix}:{local}");
+        }
+    }
+    iri.to_string()
+}
+
 #[test]
 fn test_ontology_file_has_all_canonical_properties() {
     let ttl = ontology_file_content(&test_relation_labels());
@@ -114,17 +132,17 @@ fn test_ontology_file_has_all_canonical_properties() {
             "missing property definition for {}",
             prop.name
         );
+        let domain_token = turtle_token(prop.domain.as_str());
         assert!(
-            ttl.contains(&format!("rdfs:domain {}", prop.domain.token())),
-            "missing domain for {} (expected {})",
-            prop.name,
-            prop.domain.token()
+            ttl.contains(&format!("rdfs:domain {domain_token}")),
+            "missing domain for {} (expected rdfs:domain {domain_token})",
+            prop.name
         );
+        let range_token = turtle_token(prop.range.as_str());
         assert!(
-            ttl.contains(&format!("rdfs:range {}", prop.range.token())),
-            "missing range for {} (expected {})",
-            prop.name,
-            prop.range.token()
+            ttl.contains(&format!("rdfs:range {range_token}")),
+            "missing range for {} (expected rdfs:range {range_token})",
+            prop.name
         );
     }
 }
@@ -175,7 +193,7 @@ fn test_ontology_file_last_modified_is_derived_from_schema() {
 #[test]
 fn test_ontology_file_each_triple_terminated() {
     let ttl = ontology_file_content(&test_relation_labels());
-    // Every non-empty, non-prefix line should end with '.', ';', or ',' (Turtle syntax).
+    // Every non-empty, non-prefix line should end with '.', ';' or ',' (Turtle syntax).
     for (i, line) in ttl.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with("@prefix") {

@@ -2671,13 +2671,26 @@ dependencies = [
 
 [[package]]
 name = "oxrdf"
-version = "0.3.3"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0afd5c28e4a399c57ee2bc3accd40c7b671fdc7b6537499f14e95b265af7d7e0"
+checksum = "08037a3c3cf580d065caec6a864cf97f51be219862d95c691a48c7543406d675"
 dependencies = [
  "oxilangtag",
  "oxiri",
  "rand 0.9.4",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "oxttl"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2f5a5c0e82734bb66c9e2a82839bafca5cc129531c51b92f428a4f43405793d"
+dependencies = [
+ "memchr",
+ "oxilangtag",
+ "oxiri",
+ "oxrdf",
  "thiserror 2.0.18",
 ]
 
@@ -5314,6 +5327,7 @@ dependencies = [
  "figment",
  "iref",
  "oxiri",
+ "oxrdf",
  "serde",
  "serde_json",
  "static-iref",
@@ -5371,6 +5385,7 @@ dependencies = [
  "gio",
  "oxiri",
  "oxrdf",
+ "oxttl",
  "static-iref",
  "tracing",
  "tracker-rs",

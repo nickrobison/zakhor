@@ -2,13 +2,55 @@
 //!
 //! The IRI factories in [`super::iri`] mint class/property IRIs, and the const
 //! tables below (`CLASSES`, `PROPERTIES`) are the authoritative shape of those
-//! terms (name, domain, range). The storage layer renders
-//! [`crate::storage::schema::ontology_file_content`] from these tables into the
-//! Turtle/N3 ontology written into the store, so the store ontology can never
-//! drift from the declared vocabulary again.
+//! terms (name, domain, range). The storage layer serializes those tables into
+//! the Turtle/N3 ontology written into the store through
+//! [`oxttl::TurtleSerializer`](https://docs.rs/oxttl), so the store ontology can
+//! never drift from the declared vocabulary again.
+
+use oxrdf::{NamedNode, NamedNodeRef};
 
 /// Namespace every Zakhor class and property lives under.
 pub const ZAKHOR_NS: &str = "http://zakhor/ns/";
+
+/// The RDFS resource class — the domain/range anchor for instance-level terms.
+const ZAKHOR_INSTANCE_CLASS: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://www.w3.org/2000/01/rdf-schema#Resource");
+
+// Zakhor class IRIs.
+const ZAKHOR_ENTITY_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/Entity");
+const ZAKHOR_DECISION_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/Decision");
+const ZAKHOR_PROJECT_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/Project");
+const ZAKHOR_REPOSITORY_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/Repository");
+const ZAKHOR_ISSUE_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/Issue");
+const ZAKHOR_CONSTRAINT_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/Constraint");
+const ZAKHOR_OBSERVATION_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/Observation");
+const ZAKHOR_TOOL_CALL_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/ToolCall");
+const ZAKHOR_CODE_CONTAINER_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/CodeContainer");
+const ZAKHOR_CODE_SYMBOL_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://zakhor/ns/CodeSymbol");
+
+// RDF compatible XSD datatypes.
+const XSD_STRING_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#string");
+const XSD_INTEGER_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#integer");
+const XSD_DOUBLE_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#double");
+const XSD_BOOLEAN_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#boolean");
+const XSD_DATE_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#date");
+const XSD_DATE_TIME_IRI: NamedNodeRef<'static> =
+    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#dateTime");
 
 /// A class declared in the ontology.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,111 +63,32 @@ pub struct ClassDef {
 
 impl ClassDef {
     /// Full IRI of the class.
-    pub fn iri(&self) -> String {
-        format!("{ZAKHOR_NS}{}", self.name)
-    }
-}
-
-/// A class reference used as a property domain or range.
-///
-/// `ClassRef::Resource` means the term can link an instance IRI or an embedded
-/// literal; concrete Zakhor classes name a domain or range instance class.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClassRef {
-    Resource,
-    Entity,
-    Decision,
-    Project,
-    Repository,
-    Issue,
-    Constraint,
-    Observation,
-    ToolCall,
-    CodeContainer,
-    CodeSymbol,
-}
-
-impl ClassRef {
-    /// Turtle-style token for this class reference, e.g. `rdfs:Resource` or `zakhor:Decision`.
-    pub fn token(&self) -> &'static str {
-        match self {
-            Self::Resource => "rdfs:Resource",
-            Self::Entity => "zakhor:Entity",
-            Self::Decision => "zakhor:Decision",
-            Self::Project => "zakhor:Project",
-            Self::Repository => "zakhor:Repository",
-            Self::Issue => "zakhor:Issue",
-            Self::Constraint => "zakhor:Constraint",
-            Self::Observation => "zakhor:Observation",
-            Self::ToolCall => "zakhor:ToolCall",
-            Self::CodeContainer => "zakhor:CodeContainer",
-            Self::CodeSymbol => "zakhor:CodeSymbol",
-        }
-    }
-}
-
-/// An XSD datatype used as a property range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum XsdToken {
-    String,
-    Integer,
-    Double,
-    Boolean,
-    Date,
-    DateTime,
-}
-
-impl XsdToken {
-    /// Turtle-style token for this datatype, e.g. `xsd:string`.
-    pub fn token(&self) -> &'static str {
-        match self {
-            Self::String => "xsd:string",
-            Self::Integer => "xsd:integer",
-            Self::Double => "xsd:double",
-            Self::Boolean => "xsd:boolean",
-            Self::Date => "xsd:date",
-            Self::DateTime => "xsd:dateTime",
-        }
-    }
-}
-
-/// The range of a property: either a class or an XSD datatype.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PropertyRange {
-    Class(ClassRef),
-    Xsd(XsdToken),
-}
-
-impl PropertyRange {
-    /// Turtle-style token for this range, e.g. `zakhor:Entity` or `xsd:string`.
-    pub fn token(&self) -> &'static str {
-        match self {
-            Self::Class(class_ref) => class_ref.token(),
-            Self::Xsd(xsd_token) => xsd_token.token(),
-        }
+    pub fn iri(&self) -> NamedNode {
+        NamedNode::new_unchecked(format!("{ZAKHOR_NS}{}", self.name))
     }
 }
 
 /// A property declared in the ontology.
 ///
-/// `domain`/`range` are typed (see [`ClassRef`] and [`PropertyRange`]); the
-/// stringly-typed Turtle tokens are only materialized via [`PropertyRange::token`].
+/// `domain`/`range` are RDF terms ([`NamedNodeRef`]) — a Zakhor class IRI or an
+/// XSD datatype IRI. The stringly-typed Turtle tokens are materialized by the
+/// RDF term itself during serialization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PropertyDef {
     /// Local name under [`ZAKHOR_NS`], e.g. `hasEntity`.
     pub name: &'static str,
     /// Human-readable label, e.g. `hasEntity`.
     pub label: &'static str,
-    /// Domain class, e.g. [`ClassRef::Resource`] or [`ClassRef::Decision`].
-    pub domain: ClassRef,
-    /// Range class or datatype, e.g. [`PropertyRange::Class`] or [`PropertyRange::Xsd`].
-    pub range: PropertyRange,
+    /// Domain class, e.g. [`ZAKHOR_INSTANCE_CLASS`] or [`ZAKHOR_ENTITY_IRI`].
+    pub domain: NamedNodeRef<'static>,
+    /// Range class or datatype, e.g. [`ZAKHOR_ENTITY_IRI`] or [`XSD_STRING_IRI`].
+    pub range: NamedNodeRef<'static>,
 }
 
 impl PropertyDef {
     /// Full IRI of the property.
-    pub fn iri(&self) -> String {
-        format!("{ZAKHOR_NS}{}", self.name)
+    pub fn iri(&self) -> NamedNode {
+        NamedNode::new_unchecked(format!("{ZAKHOR_NS}{}", self.name))
     }
 }
 
@@ -178,164 +141,164 @@ pub const PROPERTIES: &[PropertyDef] = &[
     PropertyDef {
         name: "hasEntity",
         label: "hasEntity",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Class(ClassRef::Entity),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: ZAKHOR_ENTITY_IRI,
     },
     PropertyDef {
         name: "hasRelation",
         label: "hasRelation",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Class(ClassRef::Resource),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: ZAKHOR_INSTANCE_CLASS,
     },
     PropertyDef {
         name: "provenanceGraph",
         label: "provenanceGraph",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Class(ClassRef::Resource),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: ZAKHOR_INSTANCE_CLASS,
     },
     PropertyDef {
         name: "decisionContext",
         label: "decisionContext",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_DECISION_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "decisionOutcome",
         label: "decisionOutcome",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_DECISION_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "alternative",
         label: "alternative",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_DECISION_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "decisionRationale",
         label: "decisionRationale",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_DECISION_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "decisionStatus",
         label: "decisionStatus",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_DECISION_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "conflictsWith",
         label: "conflictsWith",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Class(ClassRef::Resource),
+        domain: ZAKHOR_DECISION_IRI,
+        range: ZAKHOR_INSTANCE_CLASS,
     },
     PropertyDef {
         name: "dependsOn",
         label: "dependsOn",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Class(ClassRef::Resource),
+        domain: ZAKHOR_DECISION_IRI,
+        range: ZAKHOR_INSTANCE_CLASS,
     },
     PropertyDef {
         name: "supersedes",
         label: "supersedes",
-        domain: ClassRef::Decision,
-        range: PropertyRange::Class(ClassRef::Resource),
+        domain: ZAKHOR_DECISION_IRI,
+        range: ZAKHOR_INSTANCE_CLASS,
     },
     PropertyDef {
         name: "belongsToProject",
         label: "belongsToProject",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Class(ClassRef::Project),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: ZAKHOR_PROJECT_IRI,
     },
     PropertyDef {
         name: "belongsToRepository",
         label: "belongsToRepository",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Class(ClassRef::Repository),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: ZAKHOR_REPOSITORY_IRI,
     },
     PropertyDef {
         name: "evidenceFor",
         label: "evidenceFor",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Class(ClassRef::Resource),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: ZAKHOR_INSTANCE_CLASS,
     },
     PropertyDef {
         name: "toolName",
         label: "toolName",
-        domain: ClassRef::ToolCall,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_TOOL_CALL_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "toolArguments",
         label: "toolArguments",
-        domain: ClassRef::ToolCall,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_TOOL_CALL_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "sessionId",
         label: "sessionId",
-        domain: ClassRef::ToolCall,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_TOOL_CALL_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "timestamp",
         label: "timestamp",
-        domain: ClassRef::ToolCall,
-        range: PropertyRange::Xsd(XsdToken::Integer),
+        domain: ZAKHOR_TOOL_CALL_IRI,
+        range: XSD_INTEGER_IRI,
     },
     PropertyDef {
         name: "graphImportance",
         label: "graphImportance",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Xsd(XsdToken::Double),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: XSD_DOUBLE_IRI,
     },
     PropertyDef {
         name: "provenanceQuality",
         label: "provenanceQuality",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Xsd(XsdToken::Double),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: XSD_DOUBLE_IRI,
     },
     PropertyDef {
         name: "codeLocation",
         label: "codeLocation",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Class(ClassRef::Resource),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: ZAKHOR_INSTANCE_CLASS,
     },
     PropertyDef {
         name: "codeLanguage",
         label: "codeLanguage",
-        domain: ClassRef::CodeContainer,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_CODE_CONTAINER_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "codeSymbolKind",
         label: "codeSymbolKind",
-        domain: ClassRef::CodeSymbol,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_CODE_SYMBOL_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "codeLineStart",
         label: "codeLineStart",
-        domain: ClassRef::CodeSymbol,
-        range: PropertyRange::Xsd(XsdToken::Integer),
+        domain: ZAKHOR_CODE_SYMBOL_IRI,
+        range: XSD_INTEGER_IRI,
     },
     PropertyDef {
         name: "tombstone",
         label: "tombstone",
-        domain: ClassRef::Resource,
-        range: PropertyRange::Xsd(XsdToken::Boolean),
+        domain: ZAKHOR_INSTANCE_CLASS,
+        range: XSD_BOOLEAN_IRI,
     },
     PropertyDef {
         name: "observationContent",
         label: "observationContent",
-        domain: ClassRef::Observation,
-        range: PropertyRange::Xsd(XsdToken::String),
+        domain: ZAKHOR_OBSERVATION_IRI,
+        range: XSD_STRING_IRI,
     },
     PropertyDef {
         name: "observationCreatedAt",
         label: "observationCreatedAt",
-        domain: ClassRef::Observation,
-        range: PropertyRange::Xsd(XsdToken::DateTime),
+        domain: ZAKHOR_OBSERVATION_IRI,
+        range: XSD_DATE_TIME_IRI,
     },
 ];
 
@@ -395,8 +358,8 @@ pub fn canonical_schema_hash(relation_labels: &[String]) -> u64 {
             "property {} label {} domain {} range {}\n",
             prop.name,
             prop.label,
-            prop.domain.token(),
-            prop.range.token()
+            prop.domain.as_str(),
+            prop.range.as_str()
         ));
     }
     for label in relation_labels {
@@ -453,32 +416,35 @@ mod tests {
     }
 
     #[test]
-    fn class_refs_round_trip_through_tokens() {
-        assert_eq!(ClassRef::Resource.token(), "rdfs:Resource");
-        assert_eq!(ClassRef::Decision.token(), "zakhor:Decision");
-        assert_eq!(ClassRef::CodeSymbol.token(), "zakhor:CodeSymbol");
+    fn class_defs_resolve_under_the_zakhor_namespace() {
+        for class in CLASSES {
+            let iri = class.iri();
+            assert!(
+                iri.as_str().starts_with(ZAKHOR_NS),
+                "class IRI should live under the Zakhor namespace: {}",
+                iri.as_str()
+            );
+            assert_eq!(iri.as_str(), format!("{ZAKHOR_NS}{}", class.name));
+        }
     }
 
     #[test]
-    fn xsd_tokens_round_trip_through_tokens() {
-        assert_eq!(XsdToken::String.token(), "xsd:string");
-        assert_eq!(XsdToken::Integer.token(), "xsd:integer");
-        assert_eq!(XsdToken::Double.token(), "xsd:double");
-        assert_eq!(XsdToken::Boolean.token(), "xsd:boolean");
-        assert_eq!(XsdToken::Date.token(), "xsd:date");
-        assert_eq!(XsdToken::DateTime.token(), "xsd:dateTime");
-    }
-
-    #[test]
-    fn property_ranges_resolve_to_their_tokens() {
-        assert_eq!(
-            PropertyRange::Class(ClassRef::Entity).token(),
-            "zakhor:Entity"
-        );
-        assert_eq!(PropertyRange::Xsd(XsdToken::Double).token(), "xsd:double");
-        assert_eq!(
-            PropertyRange::Class(ClassRef::Resource).token(),
-            "rdfs:Resource"
-        );
+    fn property_defs_resolve_domain_and_range_to_rdf_terms() {
+        for prop in PROPERTIES {
+            let domain = prop.domain.as_str();
+            let range = prop.range.as_str();
+            assert!(
+                domain == ZAKHOR_INSTANCE_CLASS.as_str() || domain.starts_with(ZAKHOR_NS),
+                "property {} domain should be a Zakhor class or rdfs:Resource: {domain}",
+                prop.name
+            );
+            assert!(
+                range == ZAKHOR_INSTANCE_CLASS.as_str()
+                    || range.starts_with(ZAKHOR_NS)
+                    || range.starts_with("http://www.w3.org/2001/XMLSchema#"),
+                "property {} range should be a Zakhor class, rdfs:Resource, or XSD datatype: {range}",
+                prop.name
+            );
+        }
     }
 }

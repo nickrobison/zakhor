@@ -196,10 +196,6 @@ pub fn provenance_quality_iri() -> &'static Iri {
     iri!("http://zakhor/ns/provenanceQuality")
 }
 
-pub fn tombstone_iri() -> &'static Iri {
-    iri!("http://zakhor/ns/tombstone")
-}
-
 pub fn code_language_iri() -> &'static Iri {
     iri!("http://zakhor/ns/codeLanguage")
 }
