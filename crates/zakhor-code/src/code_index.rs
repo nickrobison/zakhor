@@ -53,7 +53,7 @@ PREFIX zakhor: <{ns}>
 INSERT DATA {{
   <{uri}> rdf:type zakhor:CodeContainer .
   <{uri}> zakhor:codeLocation "{path}"@en .
-{lang_clause}}}"#,
+ {lang_clause}}}"#,
         ns = Prefix::ZAKHOR,
         uri = container_uri,
         path = safe_path,
@@ -102,7 +102,7 @@ INSERT DATA {{
   <{uri}> rdfs:label "{name}"@en .
   <{uri}> zakhor:codeSymbolKind "{kind}"@en .
   <{uri}> zakhor:codeLocation <{container}> .
-{line_clause}}}"#,
+ {line_clause}}}"#,
         ns = Prefix::ZAKHOR,
         uri = symbol_uri,
         name = safe_name,
