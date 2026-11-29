@@ -285,8 +285,8 @@ pub const PROPERTIES: &[PropertyDef] = &[
     PropertyDef {
         name: "tombstone",
         label: "tombstone",
-        domain: ZAKHOR_INSTANCE_CLASS,
-        range: XSD_BOOLEAN_IRI,
+        domain: ZAKHOR_DECISION_IRI,
+        range: XSD_DATE_TIME_IRI,
     },
     PropertyDef {
         name: "observationContent",
