@@ -44,16 +44,13 @@ pub async fn rebuild_indexes(State(state): State<ApiState>) -> ApiResult<Json<Re
         .ok_or_else(|| ApiError::internal("Index sync manager not configured"))?
         .clone();
 
-    if sync_arc.is_rebuild_in_progress() {
-        return Err(ApiError::conflict("Rebuild already in progress"));
-    }
-
+    // Fire-and-forget: the conflict check and store call both live in the shared
+    // service, so HTTP and MCP observe identical rebuild semantics (only the
+    // delivery differs — HTTP accepts a `202` before it finishes).
     let state_for_bg = state.clone();
-    tokio::spawn(async move {
-        let conn = state_for_bg.connection();
-        match sync_arc.rebuild_all(conn) {
-            Ok(()) => tracing::info!("Index rebuild completed"),
-            Err(e) => tracing::warn!("Index rebuild error: {e}"),
+    tokio::task::spawn_blocking(move || {
+        if let Err(error) = crate::service::rebuild::rebuild(&sync_arc, state_for_bg.connection()) {
+            tracing::warn!("Index rebuild failed: {error}");
         }
     });
 

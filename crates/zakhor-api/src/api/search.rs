@@ -25,7 +25,10 @@ pub struct SearchQuery {
 
 impl SearchQuery {
     fn into_request(self) -> crate::service::ServiceResult<SearchRequest> {
-        let mode = match self.mode.as_str() {
+        // Preserve the historical case-insensitive `mode` parameter: the serde
+        // enum previously accepted any casing via `#[serde(rename_all =
+        // "lowercase")]`.
+        let mode = match self.mode.to_ascii_lowercase().as_str() {
             "" | "hybrid" => SearchMode::Hybrid,
             "lexical" => SearchMode::Lexical,
             "semantic" => SearchMode::Semantic,
@@ -80,8 +83,11 @@ mod tests {
         for (mode, expected) in [
             ("", SearchMode::Hybrid),
             ("hybrid", SearchMode::Hybrid),
+            ("HYBRID", SearchMode::Hybrid),
+            ("Hybrid", SearchMode::Hybrid),
             ("lexical", SearchMode::Lexical),
-            ("semantic", SearchMode::Semantic),
+            ("SEMANTIC", SearchMode::Semantic),
+            ("Semantic", SearchMode::Semantic),
         ] {
             let q = SearchQuery {
                 q: "hello".into(),

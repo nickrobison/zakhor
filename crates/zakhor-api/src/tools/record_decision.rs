@@ -52,13 +52,12 @@ impl MemoryHandler {
             && let Some(decision_uri) = result.as_ref().ok().map(|resp| resp.0.decision_uri.clone())
         {
             let log_uri = decision_uri;
-            let index_text = {
-                let context = input.context.clone();
-                let outcome = input.outcome.clone();
-                let rationale = input.rationale.clone();
-                let alternatives = input.alternatives.clone();
-                index_text_for(&context, &outcome, &rationale, &alternatives)
-            };
+            let index_text = index_text_for(
+                &input.context,
+                &input.outcome,
+                &input.rationale,
+                &input.alternatives,
+            );
             let sync_uri = log_uri.clone();
             match tokio::task::spawn_blocking(move || {
                 mgr.sync_observation(&sync_uri, &index_text, &[])

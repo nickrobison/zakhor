@@ -200,7 +200,4 @@ mod tests {
         assert_eq!(clamp_depth(3), 3);
         assert_eq!(clamp_depth(50), MAX_TRAVERSE_DEPTH);
     }
-
-    #[test]
-    fn test_max_triples_cap_is_within_tool_budget() {}
 }
