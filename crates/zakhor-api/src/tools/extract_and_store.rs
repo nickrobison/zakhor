@@ -21,7 +21,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "extract_and_store",
-            correlation_id = %correlation_id,
+            correlation_id = correlation_id.to_string(),
             args_hash = %args_hash(&args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,
@@ -37,7 +37,7 @@ impl MemoryHandler {
                 Arc::new(self.conn.clone()),
                 &args.text,
                 &extraction,
-                &correlation_id,
+                &correlation_id.to_string(),
             )
             .await
             .map_err(|e| format!("Extract and ingest failed: {e}"))?;

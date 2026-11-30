@@ -324,7 +324,7 @@ fn test_is_memory_node_excludes_schema_iris() {
 /// The cap must stay small enough to keep a traversal inside an agent's
 /// tool-result budget, and non-zero to be meaningful. Checked at compile time.
 const _: () = assert!(
-    crate::handler::MAX_TRAVERSE_TRIPLES > 0 && crate::handler::MAX_TRAVERSE_TRIPLES <= 1000,
+    crate::service::MAX_TRAVERSE_TRIPLES > 0 && crate::service::MAX_TRAVERSE_TRIPLES <= 1000,
     "traversal cap must be in 1..=1000 to stay within a tool-result budget"
 );
 

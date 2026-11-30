@@ -2,11 +2,10 @@ use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::{tool, tool_router};
 use std::time::Instant;
 use tracing::info_span;
-use tracker::prelude::SparqlCursorExtManual;
 
-use crate::args::{EntityResult, QueryEntitiesArgs, QueryEntitiesResponse};
+use crate::args::{QueryEntitiesArgs, QueryEntitiesResponse};
 use crate::handler::{MemoryHandler, args_hash};
-use zakhor_common::vocab::EntityUri;
+use crate::service::query_entities;
 
 #[tool_router(router = tool_router_query_entities, vis = "pub(crate)")]
 impl MemoryHandler {
@@ -18,7 +17,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "query_entities",
-            correlation_id = %crate::new_correlation_id(),
+            correlation_id = crate::new_correlation_id().to_string(),
             args_hash = %args_hash(&args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,
@@ -26,30 +25,8 @@ impl MemoryHandler {
         let _guard = span.enter();
         let start = Instant::now();
 
-        let result = (|| -> Result<Json<QueryEntitiesResponse>, String> {
-            let sparql = crate::tools::build_entity_query(&args.pattern, args.limit);
-            let cursor = self
-                .conn
-                .query(&sparql, None::<&gio::Cancellable>)
-                .map_err(|e| format!("SPARQL query failed: {e}"))?;
-
-            let mut entities: Vec<EntityResult> = Vec::new();
-            while cursor
-                .next(None::<&gio::Cancellable>)
-                .map_err(|e| format!("Cursor error: {e}"))?
-            {
-                let raw_uri = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-                // A stored row that is not a well-formed IRI is skipped.
-                let Ok(uri) = EntityUri::parse(raw_uri) else {
-                    continue;
-                };
-                let label = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-                entities.push(EntityResult { uri, label });
-            }
-
-            let count = entities.len() as u64;
-            Ok(Json(QueryEntitiesResponse { entities, count }))
-        })();
+        let result: Result<Json<QueryEntitiesResponse>, String> =
+            crate::service::run(|| query_entities(&self.conn, &args.pattern, args.limit)).map(Json);
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         let result_label = if result.is_ok() { "success" } else { "error" };

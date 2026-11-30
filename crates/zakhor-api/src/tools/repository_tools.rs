@@ -16,7 +16,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "create_repository",
-            correlation_id = %crate::new_correlation_id(),
+            correlation_id = crate::new_correlation_id().to_string(),
             args_hash = %args_hash(&args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,
@@ -51,7 +51,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "link_to_repository",
-            correlation_id = %crate::new_correlation_id(),
+            correlation_id = crate::new_correlation_id().to_string(),
             args_hash = %args_hash(&args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,

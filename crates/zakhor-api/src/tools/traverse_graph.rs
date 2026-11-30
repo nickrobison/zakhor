@@ -2,10 +2,9 @@ use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::{tool, tool_router};
 use std::time::Instant;
 use tracing::info_span;
-use tracker::prelude::SparqlCursorExtManual;
 
-use crate::args::{TraverseGraphArgs, TraverseGraphResponse, TripleResult};
-use crate::handler::{MAX_TRAVERSE_TRIPLES, MemoryHandler, args_hash, traverse_bfs};
+use crate::args::{TraverseGraphArgs, TraverseGraphResponse};
+use crate::handler::{MemoryHandler, args_hash};
 
 #[tool_router(router = tool_router_traverse_graph, vis = "pub(crate)")]
 impl MemoryHandler {
@@ -23,7 +22,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "traverse_graph",
-            correlation_id = %crate::new_correlation_id(),
+            correlation_id = crate::new_correlation_id().to_string(),
             args_hash = %args_hash(&args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,
@@ -31,71 +30,38 @@ impl MemoryHandler {
         let _guard = span.enter();
         let start = Instant::now();
 
-        let result = (|| -> Result<Json<TraverseGraphResponse>, String> {
-            if args.depth <= 1 {
-                let sparql = crate::tools::build_traverse_query(
-                    &args.start_id,
-                    args.depth,
-                    &args.edge_types,
-                )?;
-                match self.conn.query(&sparql, None::<&gio::Cancellable>) {
-                    Ok(cursor) => {
-                        let mut triples: Vec<TripleResult> = Vec::new();
-                        let mut truncated = false;
-                        loop {
-                            match cursor.next(None::<&gio::Cancellable>) {
-                                Ok(true) => {
-                                    if triples.len() >= MAX_TRAVERSE_TRIPLES {
-                                        truncated = true;
-                                        break;
-                                    }
-                                    let s =
-                                        cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-                                    let p =
-                                        cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-                                    let o =
-                                        cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
-                                    triples.push(TripleResult {
-                                        subject: s,
-                                        predicate: p,
-                                        object: o,
-                                    });
-                                }
-                                Ok(false) => break,
-                                Err(e) => return Err(format!("Cursor error: {e}")),
-                            }
-                        }
-                        let count = triples.len() as u64;
-                        Ok(Json(TraverseGraphResponse {
-                            triples,
-                            count,
-                            truncated,
-                            warning: None,
-                        }))
-                    }
-                    Err(e) => Ok(Json(TraverseGraphResponse {
-                        triples: vec![],
-                        count: 0,
-                        truncated: false,
-                        warning: Some(format!("Query issue: {e}")),
-                    })),
-                }
-            } else {
-                let outcome =
-                    traverse_bfs(&self.conn, &args.start_id, args.depth, &args.edge_types)?;
-                let count = outcome.triples.len() as u64;
-                Ok(Json(TraverseGraphResponse {
-                    triples: outcome.triples,
-                    count,
-                    truncated: outcome.truncated,
-                    warning: None,
-                }))
-            }
+        let result: Result<Json<TraverseGraphResponse>, String> = (|| {
+            let response = crate::service::traverse_graph(
+                &self.conn,
+                &args.start_id,
+                args.depth,
+                &args.edge_types,
+            )
+            .map_err(|error| error.to_string())?;
+            Ok(Json(response))
         })();
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
-        span.record("result", if result.is_ok() { "success" } else { "error" });
+        let result_label = if result.is_ok() { "success" } else { "error" };
+        span.record("result", result_label);
         span.record("duration_ms", duration_ms);
+        match &result {
+            Ok(resp) => {
+                let truncated = resp.0.truncated;
+                let count = resp.0.count;
+                tracing::info!(
+                    start = %args.start_id,
+                    count = count,
+                    truncated = truncated,
+                    "traverse_graph: {count} triples from \"{}\" in {duration_ms:.1}ms",
+                    args.start_id
+                );
+            }
+            Err(e) => tracing::warn!(
+                error = %e,
+                "traverse_graph failed: {e}"
+            ),
+        }
         result
     }
 }

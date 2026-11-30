@@ -21,7 +21,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "store_observation",
-            correlation_id = %correlation_id,
+            correlation_id = correlation_id.to_string(),
             args_hash = %args_hash(&args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,
@@ -31,7 +31,11 @@ impl MemoryHandler {
 
         let mut pipeline = IngestionPipeline::with_sync_manager(self.sync_mgr.clone());
         let ingest_result = pipeline
-            .ingest(Arc::new(self.conn.clone()), args, &correlation_id)
+            .ingest(
+                Arc::new(self.conn.clone()),
+                args,
+                &correlation_id.to_string(),
+            )
             .await
             .map_err(|e| format!("Ingest failed: {e}"))?;
 
