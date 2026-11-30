@@ -1,11 +1,10 @@
-use axum::{Json, extract::Query, extract::State};
-use serde::{Deserialize, Serialize};
-use tracker::prelude::SparqlCursorExtManual;
-
 use super::ApiState;
 use crate::api::error::{ApiError, ApiResult};
-use crate::server::EntityResult;
-use crate::tools;
+use crate::args::EntityResult;
+use axum::{Json, extract::Query, extract::State};
+use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
 use zakhor_common::vocab::EntityUri;
 
 mod detail;
@@ -68,34 +67,25 @@ pub async fn list_entities(
     let limit = clamp_limit(query.limit);
     let pattern = query.q.trim();
 
-    let sparql = tools::build_entity_query(pattern, limit);
-    let cursor = match state.connection().query(&sparql, None::<&gio::Cancellable>) {
-        Ok(cursor) => cursor,
-        Err(error) if is_missing_schema_error(&error.to_string()) => {
+    // HTTP keeps its own transport mapping: a missing graph schema is not an
+    // error, it is an empty result.
+    let response = match crate::service::query_entities(state.connection(), pattern, limit) {
+        Ok(response) => response,
+        Err(err) if err.is_missing_schema() => {
             return Ok(Json(EntityListResponse {
                 entities: vec![],
                 count: 0,
             }));
         }
-        Err(e) => return Err(ApiError::internal(format!("SPARQL error: {e}"))),
+        Err(err) => {
+            return Err(ApiError::internal(format!("Entity query failed: {err}")));
+        }
     };
-
-    let mut entities = Vec::new();
-    while cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        let raw_uri = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-        // A stored row that is not a well-formed IRI is skipped.
-        let Ok(uri) = EntityUri::parse(raw_uri) else {
-            continue;
-        };
-        let label = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-        entities.push(EntityResult { uri, label });
-    }
-
-    let count = entities.len();
-    Ok(Json(EntityListResponse { entities, count }))
+    let count = response.entities.len();
+    Ok(Json(EntityListResponse {
+        entities: response.entities,
+        count,
+    }))
 }
 
 // ---------------------------------------------------------------------------

@@ -19,7 +19,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "admin_rebuild_indexes",
-            correlation_id = &crate::new_correlation_id(),
+            correlation_id = crate::new_correlation_id().to_string(),
             args_hash = %args_hash(&_args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,
@@ -30,16 +30,20 @@ impl MemoryHandler {
         let this = self.clone();
         let result = tokio::task::spawn_blocking(move || {
             let _guard = propagate_span.enter();
-            match &this.sync_mgr {
-                Some(mgr) => mgr
-                    .rebuild_all(&this.conn)
-                    .map_err(|e| format!("Rebuild failed: {e}"))
-                    .map(|_| "Indexes rebuilt successfully".to_string()),
-                None => Err("No sync manager available (indexes disabled)".to_string()),
-            }
+            crate::service::run(|| {
+                let mgr = this.sync_mgr.as_ref().ok_or_else(|| {
+                    crate::service::ServiceError::internal(
+                        "No sync manager available (indexes disabled)",
+                    )
+                })?;
+                crate::service::rebuild::rebuild(mgr, &this.conn)
+            })
         })
         .await
         .map_err(|e| format!("Task join error: {e}"))?;
+
+        let result: Result<String, String> =
+            result.map(|_| "Indexes rebuilt successfully".to_string());
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         span.record("result", if result.is_ok() { "success" } else { "error" });
@@ -58,7 +62,7 @@ impl MemoryHandler {
         let span = info_span!(
             "mcp_tool",
             tool = "admin_inject_tool_call",
-            correlation_id = %crate::new_correlation_id(),
+            correlation_id = crate::new_correlation_id().to_string(),
             args_hash = %args_hash(&args),
             duration_ms = tracing::field::Empty,
             result = tracing::field::Empty,
@@ -66,15 +70,16 @@ impl MemoryHandler {
         let _guard = span.enter();
         let start = Instant::now();
 
-        let result = (|| -> Result<Json<AdminInjectToolCallResponse>, String> {
+        let result = crate::service::run(|| {
             let uri = crate::tool_capture::capture_tool_call(
                 &self.conn,
                 &args.tool_name,
                 &args.arguments,
                 &args.session_id,
-            )?;
-            Ok(Json(AdminInjectToolCallResponse { uri }))
-        })();
+            )
+            .map_err(crate::service::ServiceError::internal)?;
+            Ok::<_, crate::service::ServiceError>(Json(AdminInjectToolCallResponse { uri }))
+        });
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         span.record("result", if result.is_ok() { "success" } else { "error" });

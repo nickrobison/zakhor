@@ -7,17 +7,13 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use serde::Serialize;
-use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use tokio::sync::OnceCell;
-use tracker::prelude::SparqlCursorExtManual;
 use zakhor_common::config::Config;
 use zakhor_model::extraction::{ExtractionConfig, ExtractionPipeline};
 use zakhor_search::IndexSyncManager;
-
-use crate::args::TripleResult;
 
 #[cfg(test)]
 use crate::args::{QueryEntitiesArgs, SearchHybridArgs};
@@ -114,107 +110,6 @@ pub fn is_resource_iri(s: &str) -> bool {
     s.starts_with("http://") || s.starts_with("https://") || s.starts_with("urn:")
 }
 
-/// Upper bound on triples returned by one traversal.
-///
-/// The graph is an RDF store, so a traversal can otherwise reach schema axioms
-/// and return hundreds of triples that say nothing about the memory graph.
-pub const MAX_TRAVERSE_TRIPLES: usize = 500;
-
-/// Result of a bounded traversal.
-pub struct TraversalOutcome {
-    pub triples: Vec<TripleResult>,
-    /// True when [`MAX_TRAVERSE_TRIPLES`] was reached and the walk stopped.
-    pub truncated: bool,
-}
-
-/// Breadth-first traversal from `start_id`, bounded by `depth` and by
-/// [`MAX_TRAVERSE_TRIPLES`].
-///
-/// Only memory vocabulary is expanded: a memory node is reachable from the
-/// ontology via `rdf:type`, so following schema IRIs walks the whole ontology
-/// and yields thousands of irrelevant triples. Expansion is restricted while the
-/// returned triples are not, so the caller still sees the direct edge that led
-/// to a schema node.
-pub fn traverse_bfs(
-    conn: &tracker::SparqlConnection,
-    start_id: &str,
-    depth: u32,
-    edge_types: &[String],
-) -> Result<TraversalOutcome, String> {
-    let mut all_triples: Vec<TripleResult> = Vec::new();
-    let mut seen_sop: HashSet<(String, String, String)> = HashSet::new();
-    let mut visited_iris: HashSet<String> = HashSet::new();
-    let mut frontier: Vec<String> = vec![start_id.to_string()];
-    visited_iris.insert(start_id.to_string());
-    let mut truncated = false;
-
-    for _ in 0..depth {
-        let mut next_frontier: Vec<String> = Vec::new();
-        for node in &frontier {
-            for triple in query_depth1(conn, node, edge_types)? {
-                let subject = triple.subject.clone();
-                let object = triple.object.clone();
-                let key = (subject.clone(), triple.predicate.clone(), object.clone());
-                if seen_sop.insert(key) {
-                    if all_triples.len() >= MAX_TRAVERSE_TRIPLES {
-                        truncated = true;
-                        return Ok(TraversalOutcome {
-                            triples: all_triples,
-                            truncated,
-                        });
-                    }
-                    all_triples.push(triple);
-                }
-                if crate::tools::is_memory_node(&object) && visited_iris.insert(object.clone()) {
-                    next_frontier.push(object);
-                }
-                if crate::tools::is_memory_node(&subject) && visited_iris.insert(subject.clone()) {
-                    next_frontier.push(subject);
-                }
-            }
-        }
-        frontier = next_frontier;
-        if frontier.is_empty() {
-            break;
-        }
-    }
-
-    Ok(TraversalOutcome {
-        triples: all_triples,
-        truncated,
-    })
-}
-
-pub fn query_depth1(
-    conn: &tracker::SparqlConnection,
-    start_id: &str,
-    edge_types: &[String],
-) -> Result<Vec<TripleResult>, String> {
-    let sparql = crate::tools::build_traverse_query(start_id, 1, edge_types)?;
-    let cursor = conn
-        .query(&sparql, None::<&gio::Cancellable>)
-        .map_err(|e| format!("Query failed: {e}"))?;
-
-    let mut triples = Vec::new();
-    loop {
-        match cursor.next(None::<&gio::Cancellable>) {
-            Ok(true) => {
-                let s = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-                let p = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-                let o = cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
-                triples.push(TripleResult {
-                    subject: s,
-                    predicate: p,
-                    object: o,
-                });
-            }
-            Ok(false) => break,
-            Err(e) => return Err(format!("Cursor error: {e}")),
-        }
-    }
-    Ok(triples)
-}
-
 #[rmcp::tool_handler(router = Self::tool_router())]
 impl ServerHandler for MemoryHandler {
     async fn list_tools(
@@ -300,8 +195,8 @@ mod tests {
         let id1 = crate::new_correlation_id();
         let id2 = crate::new_correlation_id();
         assert_ne!(id1, id2);
-        assert!(id1.starts_with("mcp-"));
-        assert!(id2.starts_with("mcp-"));
+        assert!(id1.to_string().starts_with("mcp-"));
+        assert!(id2.to_string().starts_with("mcp-"));
     }
 
     #[test]

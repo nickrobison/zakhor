@@ -50,3 +50,15 @@ impl IntoResponse for ApiError {
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
+
+impl From<crate::service::ServiceError> for ApiError {
+    fn from(error: crate::service::ServiceError) -> Self {
+        match error {
+            crate::service::ServiceError::BadRequest(message) => ApiError::bad_request(message),
+            crate::service::ServiceError::NotFound(message) => ApiError::not_found(message),
+            crate::service::ServiceError::Conflict(message) => ApiError::conflict(message),
+            crate::service::ServiceError::MissingSchema(message) => ApiError::internal(message),
+            crate::service::ServiceError::Internal(message) => ApiError::internal(message),
+        }
+    }
+}
