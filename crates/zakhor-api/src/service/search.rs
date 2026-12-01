@@ -54,12 +54,15 @@ pub fn search(
 
     let limit = clamp_limit(req.limit) as usize;
     let docs = match req.mode {
-        SearchMode::Hybrid => crate::tools::hybrid_search(mgr, query_text, limit),
+        SearchMode::Hybrid => crate::tools::hybrid_search(mgr, query_text, limit)
+            .map_err(|e| ServiceError::internal(e))?,
         SearchMode::Lexical => mgr
             .lexical
             .search(query_text, limit)
             .map_err(|e| ServiceError::internal(format!("Lexical search failed: {e}")))?,
-        SearchMode::Semantic => mgr.semantic_search(query_text, limit),
+        SearchMode::Semantic => mgr
+            .semantic_search(query_text, limit)
+            .map_err(|e| ServiceError::internal(format!("Semantic search failed: {e}")))?,
     };
 
     let results = docs

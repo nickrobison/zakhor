@@ -36,8 +36,6 @@ impl MemoryHandler {
         };
 
         let result: Result<Json<SearchHybridResponse>, String> = crate::service::run(|| {
-
-        let result: Result<Json<SearchHybridResponse>, String> = crate::service::run(|| {
             let response = search(self.sync_mgr.as_deref(), &request)?;
             Ok(Json(response))
         });

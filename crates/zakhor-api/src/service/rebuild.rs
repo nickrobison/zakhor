@@ -39,7 +39,7 @@ pub fn status(sync_mgr: Option<&Arc<IndexSyncManager>>) -> IndexStatus {
     };
 
     let rebuild_in_progress = sync_mgr.is_rebuild_in_progress();
-    let lexical_docs = sync_mgr.lexical.num_docs();
+    let lexical_docs = sync_mgr.lexical.num_docs().unwrap_or(0);
     let semantic_vectors = sync_mgr.semantic_len();
     let last_rebuild_at_ms = sync_mgr.last_rebuild_ms();
     let indexes_available = lexical_docs > 0 || semantic_vectors > 0;
