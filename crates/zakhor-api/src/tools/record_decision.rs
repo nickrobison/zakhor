@@ -41,12 +41,17 @@ impl MemoryHandler {
             conflicts_with: Vec::new(),
             depends_on: Vec::new(),
         };
+        let mut index_synced = false;
 
         let result: Result<Json<RecordDecisionResponse>, String> = crate::service::run(|| {
             let outcome = service_record_decision(&self.conn, &input)?;
-            Ok(Json(to_record_decision_response(outcome)))
+            Ok(Json(to_record_decision_response(outcome, index_synced)))
         });
 
+        // Index the decision so it is retrievable via search. A decision carries
+        // no nie:plainTextContent, so without this it would be write-only.
+        // Best-effort: the decision is already durable in the graph, so an index
+        // failure must not be reported as a failed record_decision call.
         if result.is_ok()
             && let Some(mgr) = self.sync_mgr.clone()
             && let Some(decision_uri) = result.as_ref().ok().map(|resp| resp.0.decision_uri.clone())
@@ -64,7 +69,7 @@ impl MemoryHandler {
             })
             .await
             {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) => index_synced = true,
                 Ok(Err(e)) => {
                     tracing::warn!(error = %e, uri = %log_uri, "Decision stored but index sync failed")
                 }
@@ -77,7 +82,9 @@ impl MemoryHandler {
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         span.record("result", if result.is_ok() { "success" } else { "error" });
         span.record("duration_ms", duration_ms);
-        result
+        let mut resp = result?;
+        resp.0.index_synced = index_synced;
+        Ok(resp)
     }
 }
 
@@ -101,10 +108,14 @@ fn index_text_for(
     })
 }
 
-fn to_record_decision_response(outcome: DecisionOutcome) -> RecordDecisionResponse {
+fn to_record_decision_response(
+    outcome: DecisionOutcome,
+    index_synced: bool,
+) -> RecordDecisionResponse {
     RecordDecisionResponse {
         decision_uri: outcome.decision_uri,
         warning: outcome.warning,
+        index_synced,
     }
 }
 

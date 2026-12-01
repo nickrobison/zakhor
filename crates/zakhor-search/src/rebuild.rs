@@ -45,11 +45,17 @@ fn decisions_query() -> String {
             <{context}> ?context ;\n\
             <{outcome}> ?outcome ;\n\
             <{rationale}> ?rationale .\n\
+        FILTER NOT EXISTS {{\n\
+            ?id <{status_iri}> ?status_value .\n\
+            FILTER(STR(?status_value) != \"{status}\")\n\
+        }}\n\
     }}",
         decision = vocab::decision_iri(),
         context = vocab::decision_context_iri(),
         outcome = vocab::decision_outcome_iri(),
         rationale = vocab::decision_rationale_iri(),
+        status_iri = vocab::decision_status_iri(),
+        status = vocab::decision_status::SUPERSEDED,
     )
 }
 

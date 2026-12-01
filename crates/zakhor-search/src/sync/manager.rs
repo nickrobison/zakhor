@@ -30,6 +30,7 @@ pub struct IndexSyncManager {
     semantic: OnceLock<Mutex<SemanticIndex>>,
     rebuild_in_progress: Mutex<bool>,
     last_rebuild_finished_at_ms: Mutex<Option<u64>>,
+    last_rebuild_error: Mutex<Option<String>>,
     embedding_enabled: bool,
 }
 
@@ -59,6 +60,7 @@ impl IndexSyncManager {
             semantic: OnceLock::new(),
             rebuild_in_progress: Mutex::new(false),
             last_rebuild_finished_at_ms: Mutex::new(None),
+            last_rebuild_error: Mutex::new(None),
             embedding_enabled,
         })
     }
@@ -98,12 +100,12 @@ impl IndexSyncManager {
     }
 
     /// Full rebuild: delete all docs from both indexes, re-query every
-    /// `nie:InformationElement` from Tracker, re-index both Tantivy and
-    /// Fastembed, then snapshot the semantic index to disk.
+    /// indexable record from Tracker, re-index both Tantivy and Fastembed,
+    /// then snapshot the semantic index to disk.
     ///
-    /// Updates `rebuild_in_progress` and `last_rebuild_finished_at_ms`
-    /// automatically. Returns immediately with `Err` if a rebuild is already
-    /// in progress.
+    /// Updates `rebuild_in_progress`, `last_rebuild_finished_at_ms` and
+    /// `last_rebuild_error` automatically. Returns immediately with `Err` if a
+    /// rebuild is already in progress.
     pub fn rebuild_all(&self, conn: &tracker::SparqlConnection) -> ZakhorResult<()> {
         let mut guard = self
             .rebuild_in_progress
@@ -129,7 +131,7 @@ impl IndexSyncManager {
                     .map_err(|e| ZakhorError::Internal(format!("Semantic snapshot failed: {e}")))?;
             }
 
-            // Record the finish timestamp
+            // Record the finish timestamp and error state
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
@@ -137,9 +139,18 @@ impl IndexSyncManager {
             if let Ok(mut ts) = self.last_rebuild_finished_at_ms.lock() {
                 *ts = Some(now);
             }
+            if let Ok(mut err) = self.last_rebuild_error.lock() {
+                *err = None;
+            }
 
             Ok(())
         })();
+
+        if result.is_err()
+            && let Ok(mut err) = self.last_rebuild_error.lock()
+        {
+            *err = Some("last rebuild attempt failed".to_string());
+        }
 
         *guard = false;
         drop(guard);
@@ -167,22 +178,33 @@ impl IndexSyncManager {
     }
 
     /// Search the semantic index (lazy-init safe, returns empty vec if disabled).
-    pub fn semantic_search(&self, query: &str, limit: usize) -> Vec<crate::ScoredDoc> {
+    ///
+    /// Embedding/lookup failures are surfaced as errors rather than silently
+    /// degrading to no results. Disabled + uninitialized both yield an empty
+    /// result set the caller treats as lexical-only.
+    pub fn semantic_search(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> ZakhorResult<Vec<crate::ScoredDoc>> {
         if !self.embedding_enabled {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        match self.ensure_semantic() {
-            Ok(mut guard) => guard.search(query, limit),
-            Err(e) => {
-                tracing::warn!(error = %e, "Semantic search unavailable");
-                Vec::new()
-            }
-        }
+        let mut guard = self.ensure_semantic()?;
+        Ok(guard
+            .search(query, limit)
+            .map_err(|e| ZakhorError::Internal(format!("Semantic search failed: {e}")))?)
     }
 
     /// Returns `true` if a full-index rebuild is currently running.
     pub fn is_rebuild_in_progress(&self) -> bool {
         self.rebuild_in_progress.lock().map(|g| *g).unwrap_or(false)
+    }
+
+    /// Returns the error from the last full rebuild attempt, or `None` when
+    /// the last attempt succeeded (or none has run yet).
+    pub fn last_rebuild_error(&self) -> Option<String> {
+        self.last_rebuild_error.lock().ok().and_then(|g| g.clone())
     }
 
     /// Returns the UNIX-millis timestamp of the last completed rebuild, or
@@ -198,6 +220,9 @@ impl IndexSyncManager {
     ///
     /// `entity_refs` is a comma-separated list of entity URIs stored in the
     /// lexical index for future entity-aware search.
+    ///
+    /// Re-adding the same id upserts rather than duplicates, and the semantic
+    /// index is snapshotted so incremental state survives a restart.
     pub fn sync_observation(
         &self,
         id: &str,
@@ -213,6 +238,26 @@ impl IndexSyncManager {
             guard
                 .add(id, text)
                 .map_err(|e| ZakhorError::Internal(format!("Semantic add failed: {e}")))?;
+            // Snapshot after every incremental change so restart parity holds.
+            guard
+                .snapshot()
+                .map_err(|e| ZakhorError::Internal(format!("Semantic snapshot failed: {e}")))?;
+        }
+
+        Ok(())
+    }
+
+    /// Remove a document from both indexes by id and snapshot the semantic
+    /// index, so a superseded decision disappears from search immediately.
+    pub fn remove_document(&self, id: &str) -> ZakhorResult<()> {
+        self.lexical.delete(id)?;
+
+        if self.embedding_enabled {
+            let mut guard = self.ensure_semantic()?;
+            guard.remove(id);
+            guard
+                .snapshot()
+                .map_err(|e| ZakhorError::Internal(format!("Semantic snapshot failed: {e}")))?;
         }
 
         Ok(())

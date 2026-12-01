@@ -119,6 +119,8 @@ pub struct RecordDecisionResponse {
     /// failed. The decision is durable; callers must not retry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    /// Whether the decision was also written to the search indexes.
+    pub index_synced: bool,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, utoipa::ToSchema)]

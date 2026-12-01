@@ -76,13 +76,17 @@ impl IngestionPipeline {
             }
         }
 
-        // Handle sync result (best-effort — log warning, don't fail)
+        // Handle sync result (must succeed — surface index errors to caller)
         match sync_result {
             Err(join_err) => {
-                tracing::warn!(error = %join_err, "Index sync task panicked (non-fatal)");
+                return Err(IngestionError::Join(
+                    format!("index sync task panicked: {}", join_err),
+                    "sync",
+                    Some(Box::new(join_err)),
+                ));
             }
             Ok(Err(sync_err)) => {
-                tracing::warn!(error = %sync_err, "Index sync failed (non-fatal)");
+                return Err(sync_err);
             }
             Ok(Ok(())) => {
                 tracing::debug!("Stage 4 [sync] index sync succeeded");

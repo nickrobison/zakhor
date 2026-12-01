@@ -57,3 +57,43 @@ fn test_importance_normalisation() {
     let importance = connectivity as f64 / max_score;
     assert!((importance - 0.3).abs() < f64::EPSILON);
 }
+
+/// Normalised importance must stay within 0.0..=1.0 whenever connectivity does
+/// not exceed the observed maximum (the normaliser divides by the max).
+#[test]
+fn test_importance_is_normalised_to_unit_interval() {
+    for max_score in [0.0, 1.0, 3.0, 10.0] {
+        for connectivity in [0.0, 1.0, 3.0, 10.0] {
+            let importance = if max_score > 0.0 {
+                connectivity / max_score
+            } else {
+                0.0
+            };
+            if connectivity <= max_score {
+                assert!(
+                    (0.0..=1.0).contains(&importance),
+                    "importance {importance} out of range"
+                );
+            }
+        }
+    }
+}
+
+/// Graph importance and provenance quality must not be conflated: the boost
+/// mixes them, but the provenance score must not stand in for graph importance.
+#[test]
+fn test_ranking_boost_separates_graph_and_provenance() {
+    // Provenance-only (no graph connectivity): boost is 1.0 + provenance * 0.2.
+    assert!((ranking_boost(0.0, 0.5) - 1.1).abs() < 1e-9);
+    // Graph-only: boost is 1.0 + graph * 0.3.
+    assert!((ranking_boost(1.0, 0.0) - 1.3).abs() < 1e-9);
+    // Both: additive.
+    assert!((ranking_boost(0.5, 0.5) - 1.25).abs() < 1e-9);
+}
+
+#[test]
+fn test_compute_combined_score_weights_graph_and_provenance() {
+    // graph 0.6 * 0.6 + provenance 0.4 * 0.4
+    let combined = compute_combined_score(0.6, 0.4, 0.6, 0.4);
+    assert!((combined - 0.52).abs() < 1e-9);
+}

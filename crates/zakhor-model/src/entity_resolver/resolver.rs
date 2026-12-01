@@ -97,7 +97,10 @@ impl EntityResolver {
 
         // Tier 2: Tantivy lexical search
         if let Some(ref lexical) = self.lexical {
-            let results = lexical.search(label, 5).unwrap_or_default();
+            let results = lexical.search(label, 5).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, label = %label, "Lexical search failed during entity resolution");
+                Vec::new()
+            });
             if let Some(top) = results.first()
                 && top.score >= self.config.tantivy_threshold as f64
             {
@@ -125,7 +128,10 @@ impl EntityResolver {
         if let Some(ref semantic) = self.semantic
             && let Ok(mut sem) = semantic.lock()
         {
-            let results = sem.search(label, 5);
+            let results = sem.search(label, 5).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, label = %label, "Semantic search failed during entity resolution");
+                Vec::new()
+            });
             if let Some(top) = results.first()
                 && top.score >= self.config.fastembed_threshold as f64
             {

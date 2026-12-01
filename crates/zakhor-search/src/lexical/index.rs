@@ -29,6 +29,17 @@ pub struct LexicalIndex {
     entity_refs_field: Field,
 }
 
+impl LexicalIndex {
+    /// Schema version marker file name written into the index directory.
+    const SCHEMA_VERSION_MARKER: &'static str = "schema_version";
+
+    /// Version of the lexical index schema this build understands.
+    ///
+    /// Bumped when the field set or field types change; a mismatch triggers
+    /// index recreation (the index is a derived projection of Tracker).
+    const SCHEMA_VERSION: &'static str = "1";
+}
+
 impl std::fmt::Debug for LexicalIndex {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LexicalIndex")
@@ -50,20 +61,51 @@ impl LexicalIndex {
     /// Create or open a Tantivy index at `<db-path>/lexical/`.
     ///
     /// If the directory exists, the existing index is opened and its schema
-    /// is validated. If it does not exist, a new index is created.
+    /// version is validated against [`LexicalIndex::SCHEMA_VERSION`]. A missing,
+    /// unreadable, or version-mismatched index is recreated (empty) so a corrupt
+    /// or stale index degrades to a rebuild rather than refusing to serve —
+    /// the index is a derived projection of Tracker, which stays source of truth.
     pub fn new(db_path: &Path) -> ZakhorResult<Self> {
         let index_path = db_path.join("lexical");
+        let schema = Self::build_schema();
 
         let index: Index = if index_path.exists() {
+            let version_ok = std::fs::read_to_string(index_path.join(Self::SCHEMA_VERSION_MARKER))
+                .map(|v| v.trim() == Self::SCHEMA_VERSION)
+                .unwrap_or(false);
+            if !version_ok {
+                tracing::warn!(
+                    path = %index_path.display(),
+                    expected = Self::SCHEMA_VERSION,
+                    "Lexical index schema version mismatch or missing marker; recreating index"
+                );
+                let _ = std::fs::remove_dir_all(&index_path);
+                std::fs::create_dir_all(&index_path)?;
+                Index::create_in_dir(&index_path, schema.clone()).map_err(|e| {
+                    ZakhorError::Internal(format!("Failed to create Tantivy index: {e}"))
+                })?;
+                std::fs::write(
+                    index_path.join(Self::SCHEMA_VERSION_MARKER),
+                    Self::SCHEMA_VERSION,
+                )
+                .map_err(|e| {
+                    ZakhorError::Internal(format!("Failed to write schema version: {e}"))
+                })?;
+            }
             Index::open_in_dir(&index_path)
                 .map_err(|e| ZakhorError::Internal(format!("Failed to open Tantivy index: {e}")))?
         } else {
             std::fs::create_dir_all(&index_path)
                 .map_err(|e| ZakhorError::Internal(format!("Failed to create index dir: {e}")))?;
-            let schema = Self::build_schema();
-            Index::create_in_dir(&index_path, schema).map_err(|e| {
+            let index = Index::create_in_dir(&index_path, schema).map_err(|e| {
                 ZakhorError::Internal(format!("Failed to create Tantivy index: {e}"))
-            })?
+            })?;
+            std::fs::write(
+                index_path.join(Self::SCHEMA_VERSION_MARKER),
+                Self::SCHEMA_VERSION,
+            )
+            .map_err(|e| ZakhorError::Internal(format!("Failed to write schema version: {e}")))?;
+            index
         };
 
         let schema = index.schema();
@@ -86,7 +128,8 @@ impl LexicalIndex {
         })
     }
 
-    /// Add a single document to the index.
+    /// Add a single document to the index, replacing any existing entry with
+    /// the same `id` (idempotent upsert).
     ///
     /// The document is immediately committed so it becomes visible to
     /// subsequent searches. `entity_refs` is stored as a comma-separated
@@ -97,12 +140,28 @@ impl LexicalIndex {
             .writer(50_000_000)
             .map_err(|e| ZakhorError::Internal(format!("Failed to create writer: {e}")))?;
 
+        writer.delete_term(Term::from_field_text(self.id_field, id));
         let refs = entity_refs.join(",");
-        let _ = writer.add_document(doc!(
+        writer.add_document(doc!(
             self.id_field => id,
             self.text_field => text,
             self.entity_refs_field => refs,
-        ));
+        ))?;
+        writer
+            .commit()
+            .map_err(|e| ZakhorError::Internal(format!("Failed to commit: {e}")))?;
+
+        Ok(())
+    }
+
+    /// Delete the document with the given `id`, if present.
+    pub fn delete(&self, id: &str) -> ZakhorResult<()> {
+        let mut writer: IndexWriter = self
+            .index
+            .writer(50_000_000)
+            .map_err(|e| ZakhorError::Internal(format!("Failed to create writer: {e}")))?;
+
+        writer.delete_term(Term::from_field_text(self.id_field, id));
         writer
             .commit()
             .map_err(|e| ZakhorError::Internal(format!("Failed to commit: {e}")))?;
@@ -162,19 +221,19 @@ impl LexicalIndex {
 
     /// Number of documents currently in the index.
     ///
-    /// Returns 0 if the reader cannot be opened (e.g. before any documents
-    /// have been indexed).
-    pub fn num_docs(&self) -> u64 {
-        let reader = match self.index.reader() {
-            Ok(r) => r,
-            Err(_) => return 0,
-        };
+    /// Returns an error if the reader cannot be opened; callers surface that
+    /// rather than reporting a silent zero-document index.
+    pub fn num_docs(&self) -> ZakhorResult<u64> {
+        let reader = self
+            .index
+            .reader()
+            .map_err(|e| ZakhorError::Internal(format!("Failed to create reader: {e}")))?;
         let searcher = reader.searcher();
-        searcher
+        Ok(searcher
             .segment_readers()
             .iter()
             .map(|sr| sr.num_docs() as u64)
-            .sum()
+            .sum())
     }
 
     /// Rebuild the entire index from Tracker SPARQL data.
@@ -195,11 +254,11 @@ impl LexicalIndex {
             .map_err(|e| ZakhorError::Internal(format!("Failed to clear index: {e}")))?;
 
         for doc in crate::rebuild::fetch_all(conn)? {
-            let _ = writer.add_document(doc!(
+            writer.add_document(doc!(
                 self.id_field => doc.id,
                 self.text_field => doc.text,
                 self.entity_refs_field => "",
-            ));
+            ))?;
         }
 
         writer
