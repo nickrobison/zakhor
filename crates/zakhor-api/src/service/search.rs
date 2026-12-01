@@ -54,8 +54,9 @@ pub fn search(
 
     let limit = clamp_limit(req.limit) as usize;
     let docs = match req.mode {
-        SearchMode::Hybrid => crate::tools::hybrid_search(mgr, query_text, limit)
-            .map_err(|e| ServiceError::internal(e))?,
+        SearchMode::Hybrid => {
+            crate::tools::hybrid_search(mgr, query_text, limit).map_err(ServiceError::internal)?
+        }
         SearchMode::Lexical => mgr
             .lexical
             .search(query_text, limit)
