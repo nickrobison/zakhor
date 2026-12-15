@@ -1,5 +1,4 @@
 mod admin;
-mod code;
 mod decisions;
 mod entities;
 mod error;
@@ -45,7 +44,6 @@ impl ApiState {
         &self.conn
     }
 
-    #[allow(dead_code)]
     pub fn sync_manager(&self) -> Option<&Arc<IndexSyncManager>> {
         self.sync_mgr.as_ref()
     }
@@ -59,7 +57,6 @@ struct HealthResponse {
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        openapi_json,
         health,
         search::search,
         graph::traverse_graph,
@@ -74,7 +71,6 @@ struct HealthResponse {
         observations::get_observation,
         admin::rebuild_indexes,
         admin::admin_status,
-        code::get_code,
         projects::list_projects,
         projects::ranking_importance,
     ),
@@ -116,10 +112,6 @@ struct HealthResponse {
         observations::ObservationDetail,
         admin::RebuildResponse,
         admin::AdminStatusResponse,
-        code::CodeResponse,
-        code::CodeRepository,
-        code::CodeFile,
-        code::CodeSymbol,
         projects::ProjectItem,
         projects::ProjectListResponse,
     ))
@@ -164,19 +156,8 @@ fn routes() -> Router<ApiState> {
         .route("/observations/:id", get(observations::get_observation))
         .route("/admin/rebuild-indexes", post(admin::rebuild_indexes))
         .route("/admin/status", get(admin::admin_status))
-        .route("/code", get(code::get_code))
         .route("/projects", get(projects::list_projects))
         .route("/ranking/importance", get(projects::ranking_importance))
-}
-
-#[allow(dead_code)]
-#[utoipa::path(
-    get,
-    path = "/api/v1/openapi.json",
-    responses((status = OK, description = "OpenAPI 3.1 document"))
-)]
-async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
-    Json(ApiDoc::openapi())
 }
 
 #[utoipa::path(

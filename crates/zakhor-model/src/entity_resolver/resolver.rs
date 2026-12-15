@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use oxiri::Iri;
 use std::collections::HashMap;
 use std::sync::Mutex;

@@ -9,7 +9,6 @@ mod search_hybrid;
 mod store_observation;
 mod traverse_graph;
 
-use oxrdf::Literal;
 use rmcp::handler::server::router::tool::ToolRouter;
 use std::collections::HashMap;
 use zakhor_search::{IndexSyncManager, ScoredDoc};
@@ -34,7 +33,6 @@ pub(crate) fn tool_router() -> ToolRouter<MemoryHandler> {
 ///
 /// Errors from either index are propagated — a silent empty result would
 /// masquerade a failed search as a successful (empty) one.
-#[allow(dead_code)]
 pub fn hybrid_search(
     mgr: &IndexSyncManager,
     query: &str,
@@ -85,7 +83,6 @@ pub fn hybrid_search(
     Ok(sorted)
 }
 
-#[allow(dead_code)]
 pub fn build_entity_query(pattern: &str, limit: u32) -> String {
     let safe_pattern = pattern.replace('\'', "\\'");
     format!(
@@ -96,7 +93,6 @@ pub fn build_entity_query(pattern: &str, limit: u32) -> String {
     )
 }
 
-#[allow(dead_code)]
 pub fn build_traverse_query(
     start_id: &str,
     depth: u32,
@@ -146,7 +142,6 @@ pub fn build_traverse_query(
     ))
 }
 
-#[allow(dead_code)]
 fn hop_chain_forward(start: &str, depth: u32) -> String {
     if depth == 1 {
         return format!("{start} ?p ?o .");
@@ -161,7 +156,6 @@ fn hop_chain_forward(start: &str, depth: u32) -> String {
     parts.join(" ")
 }
 
-#[allow(dead_code)]
 fn hop_chain_backward(start: &str, depth: u32) -> String {
     if depth == 1 {
         return format!("?s ?p {start} .");
@@ -183,36 +177,6 @@ fn hop_chain_backward(start: &str, depth: u32) -> String {
 /// walks the entire ontology and never terminates in useful results.
 pub fn is_memory_node(iri: &str) -> bool {
     iri.starts_with("http://zakhor/ns/")
-}
-
-#[allow(dead_code)]
-pub fn build_decision_insert(
-    decision_uri: &str,
-    context: &str,
-    decision: &str,
-    alternatives: &[String],
-    rationale: &str,
-) -> String {
-    let mut alternatives_triples = String::new();
-    for alt in alternatives {
-        alternatives_triples.push_str(&format!(
-            "<{}> zakhor:alternative {} .\n",
-            decision_uri,
-            Literal::new_language_tagged_literal(alt.to_string(), "en").unwrap()
-        ));
-    }
-    format!(
-        "{}INSERT DATA {{\n  <{}> rdf:type zakhor:Decision .\n  <{}> zakhor:decisionContext {} .\n  <{}> zakhor:decisionOutcome {} .\n  <{}> zakhor:decisionRationale {} .\n{}}}\n",
-        prefix_declarations(),
-        decision_uri,
-        decision_uri,
-        Literal::new_language_tagged_literal(context.to_string(), "en").unwrap(),
-        decision_uri,
-        Literal::new_language_tagged_literal(decision.to_string(), "en").unwrap(),
-        decision_uri,
-        Literal::new_language_tagged_literal(rationale.to_string(), "en").unwrap(),
-        alternatives_triples
-    )
 }
 
 #[cfg(test)]
@@ -243,16 +207,6 @@ mod tests {
         assert!(q.contains("?_mid0"));
         assert!(q.contains("<http://example.org/start>"));
         assert!(!q.contains("?p/?p"));
-    }
-    #[test]
-    fn test_build_decision_insert_includes_all_fields() {
-        let alts = vec!["Option A".into(), "Option B".into()];
-        let q = build_decision_insert("urn:uuid:abc", "Context", "Decision", &alts, "Rationale");
-        assert!(q.contains("zakhor:Decision"));
-        assert!(q.contains("zakhor:decisionContext"));
-        assert!(q.contains("zakhor:decisionOutcome"));
-        assert!(q.contains("zakhor:decisionRationale"));
-        assert!(q.contains("zakhor:alternative"));
     }
     #[test]
     fn test_rrf_empty_returns_empty() {

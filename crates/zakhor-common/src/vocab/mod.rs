@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 mod constants;
 mod iri;
 mod newtypes;

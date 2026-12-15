@@ -14,7 +14,6 @@ import { Route as ObservationsRouteImport } from './routes/observations'
 import { Route as GraphRouteImport } from './routes/graph'
 import { Route as EntitiesRouteImport } from './routes/entities'
 import { Route as DecisionsRouteImport } from './routes/decisions'
-import { Route as CodeRouteImport } from './routes/code'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as EntitiesIndexRouteImport } from './routes/entities/index'
@@ -45,11 +44,6 @@ const EntitiesRoute = EntitiesRouteImport.update({
 const DecisionsRoute = DecisionsRouteImport.update({
   id: '/decisions',
   path: '/decisions',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CodeRoute = CodeRouteImport.update({
-  id: '/code',
-  path: '/code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -86,7 +80,6 @@ const DecisionsDecisionIdRoute = DecisionsDecisionIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
-  '/code': typeof CodeRoute
   '/decisions': typeof DecisionsRouteWithChildren
   '/entities': typeof EntitiesRouteWithChildren
   '/graph': typeof GraphRoute
@@ -100,7 +93,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
-  '/code': typeof CodeRoute
   '/graph': typeof GraphRoute
   '/observations': typeof ObservationsRoute
   '/search': typeof SearchRoute
@@ -113,7 +105,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
-  '/code': typeof CodeRoute
   '/decisions': typeof DecisionsRouteWithChildren
   '/entities': typeof EntitiesRouteWithChildren
   '/graph': typeof GraphRoute
@@ -129,7 +120,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
-    | '/code'
     | '/decisions'
     | '/entities'
     | '/graph'
@@ -143,7 +133,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
-    | '/code'
     | '/graph'
     | '/observations'
     | '/search'
@@ -155,7 +144,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
-    | '/code'
     | '/decisions'
     | '/entities'
     | '/graph'
@@ -170,7 +158,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
-  CodeRoute: typeof CodeRoute
   DecisionsRoute: typeof DecisionsRouteWithChildren
   EntitiesRoute: typeof EntitiesRouteWithChildren
   GraphRoute: typeof GraphRoute
@@ -213,13 +200,6 @@ declare module '@tanstack/react-router' {
       path: '/decisions'
       fullPath: '/decisions'
       preLoaderRoute: typeof DecisionsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/code': {
-      id: '/code'
-      path: '/code'
-      fullPath: '/code'
-      preLoaderRoute: typeof CodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -298,7 +278,6 @@ const EntitiesRouteWithChildren = EntitiesRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
-  CodeRoute: CodeRoute,
   DecisionsRoute: DecisionsRouteWithChildren,
   EntitiesRoute: EntitiesRouteWithChildren,
   GraphRoute: GraphRoute,
