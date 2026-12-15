@@ -56,7 +56,12 @@ pub async fn list_projects(State(state): State<ApiState>) -> ApiResult<Json<Proj
 pub async fn ranking_importance(
     State(state): State<ApiState>,
 ) -> ApiResult<Json<Vec<ScoredEntity>>> {
-    let result = zakhor_model::ranking::compute_importance(state.connection())
-        .map_err(ApiError::internal)?;
+    let result = tokio::task::spawn_blocking({
+        let conn = state.connection().clone();
+        move || zakhor_model::ranking::compute_importance(&conn)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Ranking task failed: {e}")))?;
+    let result = result.map_err(ApiError::internal)?;
     Ok(Json(result))
 }

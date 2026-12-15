@@ -213,9 +213,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             embedding_enabled,
             models_cache_dir.clone(),
         )?;
-        mgr.rebuild_all(&conn)?;
-        tracing::info!("Indexes rebuilt successfully");
-        Some(Arc::new(mgr))
+        let mgr_bg = Arc::new(mgr);
+        let mgr_bg_handle = mgr_bg.clone();
+        let rebuild_conn = conn.clone();
+        let rebuild_result =
+            tokio::task::spawn_blocking(move || mgr_bg_handle.rebuild_all(&rebuild_conn)).await;
+        match rebuild_result {
+            Ok(Ok(())) => tracing::info!("Indexes rebuilt successfully"),
+            Ok(Err(e)) => return Err(e.into()),
+            Err(e) => return Err(format!("Rebuild task failed: {e}").into()),
+        }
+        Some(mgr_bg)
     } else {
         match IndexSyncManager::new(
             &cfg.database.path,

@@ -36,6 +36,11 @@ const OBSERVATIONS_QUERY: &str = "\
 
 /// Decisions, one row per decision. The narrative fields are single-valued, so
 /// they project cleanly; alternatives are multi-valued and fetched separately.
+///
+/// Superseded decisions are excluded so a superseded decision disappears from
+/// search on rebuild. The `NOT EXISTS` sub-pattern must match *only* the
+/// superseded status: inverting the inner comparison instead drops every
+/// decision that carries a status, and `record_decision` always writes one.
 fn decisions_query() -> String {
     format!(
         "\
@@ -45,11 +50,17 @@ fn decisions_query() -> String {
             <{context}> ?context ;\n\
             <{outcome}> ?outcome ;\n\
             <{rationale}> ?rationale .\n\
+        FILTER NOT EXISTS {{\n\
+            ?id <{status_iri}> ?status_value .\n\
+            FILTER(STR(?status_value) = \"{status}\")\n\
+        }}\n\
     }}",
         decision = vocab::decision_iri(),
         context = vocab::decision_context_iri(),
         outcome = vocab::decision_outcome_iri(),
         rationale = vocab::decision_rationale_iri(),
+        status_iri = vocab::decision_status_iri(),
+        status = vocab::decision_status::SUPERSEDED,
     )
 }
 
@@ -156,6 +167,16 @@ mod tests {
         assert!(q.contains("decisionRationale"), "{q}");
     }
 
+    /// The status filter must exclude *superseded* decisions only. Inverting
+    /// the inner comparison instead excludes every decision that has a status,
+    /// which is all of them.
+    #[test]
+    fn decision_query_excludes_only_superseded_status() {
+        let q = decisions_query();
+        assert!(q.contains("= \"superseded\""), "{q}");
+        assert!(!q.contains("!= \"superseded\""), "{q}");
+    }
+
     #[test]
     fn alternatives_query_targets_the_alternative_predicate() {
         let q = alternatives_query();
@@ -171,15 +192,9 @@ mod tests {
         assert!(decisions_query().contains("zakhor/ns/Decision"));
     }
 
-    /// The query-string assertions above cannot tell a working projection from
-    /// one that matches the right IRIs but returns nothing. This runs
-    /// `fetch_all` against a real store holding a real decision, which is the
-    /// only way to catch a shape mismatch between the projection and the
-    /// triples `record_decision` actually writes.
-    #[test]
-    fn fetch_all_returns_a_decision_written_the_way_record_decision_writes_it() {
+    /// Build a throwaway Tracker store, run `f` against it, then remove it.
+    fn with_store<T>(f: impl FnOnce(&tracker::SparqlConnection) -> T) -> T {
         use std::sync::atomic::{AtomicU64, Ordering};
-        use tracker::prelude::SparqlConnectionExtManual;
 
         static N: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
@@ -196,48 +211,107 @@ mod tests {
         )
         .expect("init rebuild test db");
 
-        let decision_uri = "urn:uuid:11111111-2222-3333-4444-555555555555";
-        let context = "ZakhorRebuildToken_Q7W2 must choose a bus";
-        let outcome = "Adopt NATS";
-        let rationale = "Lower operational complexity";
+        let out = f(&conn);
+
+        let _ = std::fs::remove_dir_all(&path);
+        out
+    }
+
+    /// Insert a decision exactly the way `DecisionModel::create` writes one,
+    /// including its `decisionStatus`. Leaving the status out is what let an
+    /// inverted status filter pass the original regression test.
+    fn insert_decision(conn: &tracker::SparqlConnection, uri: &str, token: &str, status: &str) {
+        use tracker::prelude::SparqlConnectionExtManual;
 
         let insert = format!(
             "INSERT DATA {{
-                <{decision_uri}> a <{dec}> ;
-                    <{ctx}> \"{context}\" ;
-                    <{out}> \"{outcome}\" ;
-                    <{rat}> \"{rationale}\" .
+                <{uri}> a <{dec}> ;
+                    <{ctx}> \"{token} must choose a bus\" ;
+                    <{out}> \"Adopt NATS\" ;
+                    <{rat}> \"Lower operational complexity\" ;
+                    <{st}> \"{status}\" .
             }}",
             dec = vocab::decision_iri(),
             ctx = vocab::decision_context_iri(),
             out = vocab::decision_outcome_iri(),
             rat = vocab::decision_rationale_iri(),
+            st = vocab::decision_status_iri(),
         );
-
         conn.update(insert.as_str(), None::<&gio::Cancellable>)
             .expect("insert decision triples");
+    }
 
-        let docs = fetch_all(&conn).expect("fetch_all over a store holding a decision");
+    /// The query-string assertions above cannot tell a working projection from
+    /// one that matches the right IRIs but returns nothing. This runs
+    /// `fetch_all` against a real store holding a real decision, which is the
+    /// only way to catch a shape mismatch between the projection and the
+    /// triples `record_decision` actually writes.
+    #[test]
+    fn fetch_all_returns_an_active_decision_written_the_way_record_decision_writes_it() {
+        with_store(|conn| {
+            let decision_uri = "urn:uuid:11111111-2222-3333-4444-555555555555";
+            let token = "ZakhorRebuildToken_Q7W2";
+            insert_decision(conn, decision_uri, token, vocab::decision_status::ACTIVE);
 
-        let doc = docs
-            .iter()
-            .find(|d| d.id == decision_uri)
-            .unwrap_or_else(|| {
-                panic!(
-                    "rebuild projection dropped the decision; \
-                     fetch_all returned {:?}",
-                    docs
-                )
-            });
+            let docs = fetch_all(conn).expect("fetch_all over a store holding a decision");
 
-        for expected in [context, outcome, rationale] {
+            let doc = docs
+                .iter()
+                .find(|d| d.id == decision_uri)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "rebuild projection dropped an active decision; \
+                         fetch_all returned {docs:?}"
+                    )
+                });
+
             assert!(
-                doc.text.contains(expected),
-                "indexed text missing {expected:?}, got {:?}",
+                doc.text.contains(token),
+                "indexed text missing {token:?}, got {:?}",
                 doc.text
             );
-        }
+            for expected in ["Adopt NATS", "Lower operational complexity"] {
+                assert!(
+                    doc.text.contains(expected),
+                    "indexed text missing {expected:?}, got {:?}",
+                    doc.text
+                );
+            }
+        });
+    }
 
-        let _ = std::fs::remove_dir_all(&path);
+    /// Superseded decisions must not be indexed. This is the half of the status
+    /// filter the active-decision test cannot cover: a filter that drops
+    /// nothing, or one that is inverted, both keep the active case green.
+    #[test]
+    fn fetch_all_excludes_a_superseded_decision() {
+        with_store(|conn| {
+            let active_uri = "urn:uuid:aaaaaaaa-0000-0000-0000-000000000001";
+            let superseded_uri = "urn:uuid:bbbbbbbb-0000-0000-0000-000000000002";
+            insert_decision(
+                conn,
+                active_uri,
+                "ZakhorRebuildToken_ACTIVE",
+                vocab::decision_status::ACTIVE,
+            );
+            insert_decision(
+                conn,
+                superseded_uri,
+                "ZakhorRebuildToken_SUPERSEDED",
+                vocab::decision_status::SUPERSEDED,
+            );
+
+            let docs = fetch_all(conn).expect("fetch_all over a store holding decisions");
+            let ids: Vec<&str> = docs.iter().map(|d| d.id.as_str()).collect();
+
+            assert!(
+                ids.contains(&active_uri),
+                "active decision missing from rebuild projection: {ids:?}"
+            );
+            assert!(
+                !ids.contains(&superseded_uri),
+                "superseded decision must not be indexed: {ids:?}"
+            );
+        });
     }
 }

@@ -31,14 +31,26 @@ pub(crate) fn tool_router() -> ToolRouter<MemoryHandler> {
 }
 
 /// RRF k=60 fusion: run lexical + semantic search, fuse by reciprocal rank
+///
+/// Errors from either index are propagated — a silent empty result would
+/// masquerade a failed search as a successful (empty) one.
 #[allow(dead_code)]
-pub fn hybrid_search(mgr: &IndexSyncManager, query: &str, limit: usize) -> Vec<ScoredDoc> {
+pub fn hybrid_search(
+    mgr: &IndexSyncManager,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<ScoredDoc>, String> {
     let overfetch = limit.max(20) * 2;
 
     // Lexical search
-    let lexical_results = mgr.lexical.search(query, overfetch).unwrap_or_default();
+    let lexical_results = mgr
+        .lexical
+        .search(query, overfetch)
+        .map_err(|e| e.to_string())?;
     // Semantic search (lazy-init safe)
-    let semantic_results = mgr.semantic_search(query, overfetch);
+    let semantic_results = mgr
+        .semantic_search(query, overfetch)
+        .map_err(|e| e.to_string())?;
 
     // RRF fusion with k=60
     let k = 60.0;
@@ -70,7 +82,7 @@ pub fn hybrid_search(mgr: &IndexSyncManager, query: &str, limit: usize) -> Vec<S
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     sorted.truncate(limit);
-    sorted
+    Ok(sorted)
 }
 
 #[allow(dead_code)]

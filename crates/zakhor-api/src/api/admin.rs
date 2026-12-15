@@ -22,6 +22,7 @@ pub struct AdminStatusResponse {
     pub lexical_docs: u64,
     pub semantic_vectors: usize,
     pub last_rebuild_at_ms: Option<u64>,
+    pub last_rebuild_error: Option<String>,
     pub indexes_available: bool,
 }
 
@@ -74,14 +75,19 @@ pub async fn admin_status(State(state): State<ApiState>) -> ApiResult<Json<Admin
             lexical_docs: 0,
             semantic_vectors: 0,
             last_rebuild_at_ms: None,
+            last_rebuild_error: None,
             indexes_available: false,
         }));
     };
 
     let rebuild_in_progress = sync_arc.is_rebuild_in_progress();
-    let lexical_docs = sync_arc.lexical.num_docs();
+    let lexical_docs = sync_arc
+        .lexical
+        .num_docs()
+        .map_err(|e| ApiError::internal(format!("Lexical index unavailable: {e}")))?;
     let semantic_vectors = sync_arc.semantic_len();
     let last_rebuild_at_ms = sync_arc.last_rebuild_ms();
+    let last_rebuild_error = sync_arc.last_rebuild_error();
     let indexes_available = lexical_docs > 0 || semantic_vectors > 0;
 
     Ok(Json(AdminStatusResponse {
@@ -89,6 +95,7 @@ pub async fn admin_status(State(state): State<ApiState>) -> ApiResult<Json<Admin
         lexical_docs,
         semantic_vectors,
         last_rebuild_at_ms,
+        last_rebuild_error,
         indexes_available,
     }))
 }
@@ -113,6 +120,7 @@ mod tests {
             lexical_docs: 0,
             semantic_vectors: 0,
             last_rebuild_at_ms: None,
+            last_rebuild_error: None,
             indexes_available: false,
         };
         assert!(!r.indexes_available);
