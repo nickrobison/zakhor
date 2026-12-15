@@ -8,7 +8,6 @@ export const defaultNavItems = [
   { label: "Entities", to: "/entities" },
   { label: "Observations", to: "/observations" },
   { label: "Graph", to: "/graph" },
-  { label: "Code", to: "/code" },
   { label: "Admin", to: "/admin" },
 ] as const;
 

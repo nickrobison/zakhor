@@ -176,7 +176,6 @@ impl SemanticIndex {
     }
 
     /// Returns `true` when the index has no vectors.
-    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.vectors.is_empty()
     }

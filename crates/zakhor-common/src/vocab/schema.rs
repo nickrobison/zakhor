@@ -25,18 +25,10 @@ const ZAKHOR_PROJECT_IRI: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://zakhor/ns/Project");
 const ZAKHOR_REPOSITORY_IRI: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://zakhor/ns/Repository");
-const ZAKHOR_ISSUE_IRI: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://zakhor/ns/Issue");
-const ZAKHOR_CONSTRAINT_IRI: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://zakhor/ns/Constraint");
 const ZAKHOR_OBSERVATION_IRI: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://zakhor/ns/Observation");
 const ZAKHOR_TOOL_CALL_IRI: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://zakhor/ns/ToolCall");
-const ZAKHOR_CODE_CONTAINER_IRI: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://zakhor/ns/CodeContainer");
-const ZAKHOR_CODE_SYMBOL_IRI: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://zakhor/ns/CodeSymbol");
 
 // RDF compatible XSD datatypes.
 const XSD_STRING_IRI: NamedNodeRef<'static> =
@@ -45,10 +37,6 @@ const XSD_INTEGER_IRI: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#integer");
 const XSD_DOUBLE_IRI: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#double");
-const XSD_BOOLEAN_IRI: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#boolean");
-const XSD_DATE_IRI: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#date");
 const XSD_DATE_TIME_IRI: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#dateTime");
 
@@ -125,14 +113,6 @@ pub const CLASSES: &[ClassDef] = &[
     ClassDef {
         name: "ToolCall",
         label: "ToolCall",
-    },
-    ClassDef {
-        name: "CodeContainer",
-        label: "CodeContainer",
-    },
-    ClassDef {
-        name: "CodeSymbol",
-        label: "CodeSymbol",
     },
 ];
 
@@ -257,30 +237,6 @@ pub const PROPERTIES: &[PropertyDef] = &[
         label: "provenanceQuality",
         domain: ZAKHOR_INSTANCE_CLASS,
         range: XSD_DOUBLE_IRI,
-    },
-    PropertyDef {
-        name: "codeLocation",
-        label: "codeLocation",
-        domain: ZAKHOR_INSTANCE_CLASS,
-        range: ZAKHOR_INSTANCE_CLASS,
-    },
-    PropertyDef {
-        name: "codeLanguage",
-        label: "codeLanguage",
-        domain: ZAKHOR_CODE_CONTAINER_IRI,
-        range: XSD_STRING_IRI,
-    },
-    PropertyDef {
-        name: "codeSymbolKind",
-        label: "codeSymbolKind",
-        domain: ZAKHOR_CODE_SYMBOL_IRI,
-        range: XSD_STRING_IRI,
-    },
-    PropertyDef {
-        name: "codeLineStart",
-        label: "codeLineStart",
-        domain: ZAKHOR_CODE_SYMBOL_IRI,
-        range: XSD_INTEGER_IRI,
     },
     PropertyDef {
         name: "tombstone",

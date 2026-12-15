@@ -169,12 +169,6 @@ fn test_belongs_to_repository_iri() {
 }
 
 #[test]
-fn test_code_location_iri() {
-    let iri = code_location_iri();
-    assert!(iri.as_str().ends_with("codeLocation"));
-}
-
-#[test]
 fn test_observation_content_iri() {
     let iri = observation_content_iri();
     assert!(iri.as_str().ends_with("observationContent"));
@@ -228,7 +222,6 @@ fn test_all_predicate_iris_use_zakhor_ns() {
         evidence_for_iri(),
         belongs_to_project_iri(),
         belongs_to_repository_iri(),
-        code_location_iri(),
         observation_content_iri(),
         observation_created_at_iri(),
         decision_status_iri(),
@@ -475,8 +468,6 @@ fn test_canonical_schema_covers_all_vocabulary_classes() {
         ("Constraint", constraint_iri().as_str()),
         ("Observation", observation_iri().as_str()),
         ("ToolCall", tool_call_iri().as_str()),
-        ("CodeContainer", code_container_iri().as_str()),
-        ("CodeSymbol", code_symbol_iri().as_str()),
     ];
     for (name, iri) in expected {
         assert!(
@@ -511,10 +502,6 @@ fn test_canonical_schema_covers_all_vocabulary_properties() {
         ("timestamp", timestamp_iri().as_str()),
         ("graphImportance", graph_importance_iri().as_str()),
         ("provenanceQuality", provenance_quality_iri().as_str()),
-        ("codeLocation", code_location_iri().as_str()),
-        ("codeLanguage", code_language_iri().as_str()),
-        ("codeSymbolKind", code_symbol_kind_iri().as_str()),
-        ("codeLineStart", code_line_start_iri().as_str()),
         ("tombstone", tombstone_iri().as_str()),
         ("observationContent", observation_content_iri().as_str()),
         (

@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use gio::Cancellable;
 use oxiri::Iri;
 use tracker::SparqlConnection;

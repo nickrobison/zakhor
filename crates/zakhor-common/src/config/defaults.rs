@@ -44,15 +44,6 @@ impl Default for RankingConfig {
     }
 }
 
-impl Default for CodeIndexingConfig {
-    fn default() -> Self {
-        Self {
-            max_parallel_parsers: 4,
-            repo_poll_interval_secs: 300,
-        }
-    }
-}
-
 impl Default for ToolCaptureConfig {
     fn default() -> Self {
         Self {
@@ -92,7 +83,6 @@ impl Default for Config {
             llm: LlmConfig::default(),
             entity_resolution: EntityResolutionConfig::default(),
             ranking: RankingConfig::default(),
-            code_indexing: CodeIndexingConfig::default(),
             tool_capture: ToolCaptureConfig::default(),
             background: BackgroundConfig::default(),
             extraction: ExtractionConfig::default(),
@@ -225,8 +215,7 @@ pub(crate) fn map_env_key(key: &UncasedStr) -> Uncased<'_> {
         let lower = raw.to_ascii_lowercase();
         // Multi-word sections (e.g. `entity_resolution`) keep their flat name
         // as the section key; the remainder is the snake_case field.
-        const MULTI_WORD_SECTIONS: [&str; 3] =
-            ["entity_resolution", "code_indexing", "tool_capture"];
+        const MULTI_WORD_SECTIONS: [&str; 2] = ["entity_resolution", "tool_capture"];
         let mut mapped = String::new();
         for section in MULTI_WORD_SECTIONS {
             let prefix = format!("{section}_");

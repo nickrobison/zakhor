@@ -45,8 +45,6 @@ pub struct Config {
     #[serde(default)]
     pub ranking: RankingConfig,
     #[serde(default)]
-    pub code_indexing: CodeIndexingConfig,
-    #[serde(default)]
     pub tool_capture: ToolCaptureConfig,
     #[serde(default)]
     pub background: BackgroundConfig,
@@ -90,12 +88,6 @@ pub struct RankingConfig {
     pub provenance_quality_weight: f32,
     pub lexical_weight: f32,
     pub semantic_weight: f32,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct CodeIndexingConfig {
-    pub max_parallel_parsers: usize,
-    pub repo_poll_interval_secs: u64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
