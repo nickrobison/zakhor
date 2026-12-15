@@ -64,8 +64,14 @@ pub async fn search(
     Query(query): Query<SearchQuery>,
 ) -> ApiResult<Json<SearchHybridResponse>> {
     let request = query.into_request().map_err(ApiError::from)?;
-    let resp = run_search(state.sync_manager().map(std::sync::Arc::as_ref), &request)
-        .map_err(ApiError::from)?;
+    let sync_mgr = state.sync_manager().cloned();
+
+    // Search may run lexical and/or semantic index lookups; run it on the
+    // blocking pool so the async runtime is not blocked.
+    let result = tokio::task::spawn_blocking(move || run_search(sync_mgr.as_deref(), &request))
+        .await
+        .map_err(|e| ApiError::internal(format!("Search task failed: {e}")))?;
+    let resp = result.map_err(ApiError::from)?;
     Ok(Json(resp))
 }
 

@@ -70,16 +70,26 @@ impl MemoryHandler {
         let _guard = span.enter();
         let start = Instant::now();
 
-        let result = crate::service::run(|| {
-            let uri = crate::tool_capture::capture_tool_call(
-                &self.conn,
-                &args.tool_name,
-                &args.arguments,
-                &args.session_id,
-            )
-            .map_err(crate::service::ServiceError::internal)?;
-            Ok::<_, crate::service::ServiceError>(Json(AdminInjectToolCallResponse { uri }))
-        });
+        // ToolCall capture writes synchronously through Tracker; run it on
+        // the blocking pool so the async runtime is not blocked.
+        let conn = self.conn.clone();
+        let tool_name = args.tool_name.clone();
+        let arguments = args.arguments.clone();
+        let session_id = args.session_id.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            crate::service::run(|| {
+                let uri = crate::tool_capture::capture_tool_call(
+                    &conn,
+                    &tool_name,
+                    &arguments,
+                    &session_id,
+                )
+                .map_err(crate::service::ServiceError::internal)?;
+                Ok::<_, crate::service::ServiceError>(Json(AdminInjectToolCallResponse { uri }))
+            })
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Task join error: {e}")));
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         span.record("result", if result.is_ok() { "success" } else { "error" });

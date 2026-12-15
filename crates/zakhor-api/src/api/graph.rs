@@ -41,13 +41,20 @@ pub async fn traverse_graph(
     State(state): State<ApiState>,
     Query(query): Query<GraphQuery>,
 ) -> ApiResult<Json<TraverseGraphResponse>> {
-    let resp = run_traverse_graph(
-        state.connection(),
-        &query.start_id,
-        query.depth,
-        &split_edge_types(query.edge_types),
-    )
-    .map_err(ApiError::from)?;
+    let start_id = query.start_id;
+    let depth = query.depth;
+    let edge_types = split_edge_types(query.edge_types);
+
+    // Traversal is synchronous Tracker work; run it on the blocking pool so
+    // the async runtime is not blocked.
+    let state = state.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        run_traverse_graph(state.connection(), &start_id, depth, &edge_types)
+            .map_err(ApiError::from)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Traversal task failed: {e}")))?;
+    let resp = result?;
     Ok(Json(resp))
 }
 

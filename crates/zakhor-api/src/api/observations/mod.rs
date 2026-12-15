@@ -154,53 +154,61 @@ pub async fn list_observations(
         }));
     }
 
-    // Total count
-    let total = {
+    // The listing queries are synchronous Tracker work; run them on the
+    // blocking pool so the async runtime is not blocked.
+    let state = state.clone();
+    let response = tokio::task::spawn_blocking(move || -> ApiResult<ObservationListResponse> {
+        // Total count
+        let total = {
+            let cursor = state
+                .connection()
+                .query(
+                    &build_observations_count_query(entity_id.as_ref()),
+                    None::<&gio::Cancellable>,
+                )
+                .map_err(|e| ApiError::internal(format!("SPARQL count error: {e}")))?;
+            let mut total: u64 = 0;
+            if cursor
+                .next(None::<&gio::Cancellable>)
+                .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
+            {
+                total = cursor.integer(0).max(0) as u64;
+            }
+            total
+        };
+
+        // Paginated results
+        let sparql = build_all_observations_query(offset, limit, entity_id.as_ref());
         let cursor = state
             .connection()
-            .query(
-                &build_observations_count_query(entity_id.as_ref()),
-                None::<&gio::Cancellable>,
-            )
-            .map_err(|e| ApiError::internal(format!("SPARQL count error: {e}")))?;
-        let mut total: u64 = 0;
-        if cursor
+            .query(&sparql, None::<&gio::Cancellable>)
+            .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
+
+        let mut observations = Vec::new();
+        while cursor
             .next(None::<&gio::Cancellable>)
             .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
         {
-            total = cursor.integer(0).max(0) as u64;
+            let id = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
+            let text = cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
+            let created_at = cursor.string(3).map(|s| s.to_string());
+            observations.push(ObservationSummary {
+                id,
+                text,
+                created_at,
+            });
         }
-        total
-    };
 
-    // Paginated results
-    let sparql = build_all_observations_query(offset, limit, entity_id.as_ref());
-    let cursor = state
-        .connection()
-        .query(&sparql, None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
-
-    let mut observations = Vec::new();
-    while cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        let id = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-        let text = cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
-        let created_at = cursor.string(3).map(|s| s.to_string());
-        observations.push(ObservationSummary {
-            id,
-            text,
-            created_at,
-        });
-    }
-
-    let count = observations.len();
-    Ok(Json(ObservationListResponse {
-        observations,
-        count,
-        total,
-    }))
+        let count = observations.len();
+        Ok(ObservationListResponse {
+            observations,
+            count,
+            total,
+        })
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Observation list task failed: {e}")))??;
+    Ok(Json(response))
 }
 
 // ---------------------------------------------------------------------------
