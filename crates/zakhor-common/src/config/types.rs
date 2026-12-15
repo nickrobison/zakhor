@@ -63,10 +63,83 @@ pub struct DatabaseConfig {
     pub path: PathBuf,
 }
 
+/// Deserialize a list of strings that may come from a TOML array or a
+/// comma-separated environment string (`ZAKHOR_HTTP_ALLOWED_ORIGINS`).
+fn deserialize_string_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct StringListVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for StringListVisitor {
+        type Value = Vec<String>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a sequence of strings or a comma-separated string")
+        }
+
+        fn visit_seq<S>(self, mut seq: S) -> Result<Self::Value, S::Error>
+        where
+            S: serde::de::SeqAccess<'de>,
+        {
+            let mut out = Vec::new();
+            while let Some(item) = seq.next_element::<String>()? {
+                out.push(item);
+            }
+            Ok(out)
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(split_csv(value))
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(Vec::new())
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(Vec::new())
+        }
+    }
+
+    deserializer.deserialize_any(StringListVisitor)
+}
+
+/// Split a comma-separated string, trimming whitespace and dropping empties.
+fn split_csv(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct HttpConfig {
     pub host: String,
     pub port: u16,
+    /// Bearer token protecting `/api/v1` routes (except `/health`).
+    ///
+    /// When unset, the HTTP API is unauthenticated — appropriate for the
+    /// local-first default bind address (`127.0.0.1`).
+    #[serde(default)]
+    pub auth_token: Option<String>,
+    /// Origins allowed to make cross-origin requests to the HTTP API.
+    ///
+    /// Default is empty: browsers on other origins get no CORS grant at all
+    /// (the bundled UI is same-origin and needs nothing). Origins are matched
+    /// exactly, e.g. `http://localhost:5173` for a Vite dev server.
+    #[serde(default, deserialize_with = "deserialize_string_list")]
+    pub allowed_origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -195,6 +268,49 @@ impl Config {
             });
         }
 
+        if self.http.auth_token.as_deref().map(str::trim) == Some("") {
+            return Err(ConfigError::Invalid {
+                key: "http.auth_token".to_string(),
+                value: self.http.auth_token.clone().unwrap_or_default(),
+                message: "http.auth_token must not be empty; unset it to disable authentication"
+                    .to_string(),
+            });
+        }
+
+        // Refuse to expose an unauthenticated API beyond the loopback
+        // interface: with no bearer token every `/api/v1` route (including
+        // the admin index rebuild) is reachable by anyone who can reach the
+        // bind address.
+        if self.http.auth_token.is_none() && !is_loopback_host(&self.http.host) {
+            return Err(ConfigError::Invalid {
+                key: "http.host".to_string(),
+                value: self.http.host.clone(),
+                message: format!(
+                    "http.host binds a non-loopback address without authentication. Set \
+                     http.auth_token (e.g. ZAKHOR_HTTP_AUTH_TOKEN) or bind a loopback \
+                     address (got '{}')",
+                    self.http.host
+                ),
+            });
+        }
+
+        for (index, origin) in self.http.allowed_origins.iter().enumerate() {
+            let trimmed = origin.trim();
+            if trimmed.is_empty()
+                || trimmed == "*"
+                || !(trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+            {
+                return Err(ConfigError::Invalid {
+                    key: format!("http.allowed_origins[{index}]"),
+                    value: origin.clone(),
+                    message: format!(
+                        "http.allowed_origins entries must be absolute origins like \
+                         'http://localhost:5173' (got '{origin}')"
+                    ),
+                });
+            }
+        }
+
         if !(1..=u16::MAX).contains(&self.http.port) {
             return Err(ConfigError::Invalid {
                 key: "http.port".to_string(),
@@ -216,6 +332,19 @@ impl Config {
 
         Ok(())
     }
+}
+
+/// Whether `host` refers to the loopback interface.
+///
+/// Bare IP addresses are checked directly; `localhost` is loopback; any other
+/// hostname is treated as non-loopback (it may resolve differently elsewhere).
+fn is_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
 }
 
 /// Configuration for downloaded ML model caches (FastEmbed + GLiNER share one directory).

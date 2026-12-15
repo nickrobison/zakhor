@@ -40,7 +40,7 @@ pub fn traverse_graph(
     if depth <= 1 {
         let mut triples: Vec<TripleResult> = Vec::new();
         let mut truncated = false;
-        let mut warning: Option<String> = None;
+        let warning: Option<String> = None;
 
         let sparql =
             build_traverse_query(start_id, depth, edge_types).map_err(ServiceError::bad_request)?;
@@ -68,10 +68,9 @@ pub fn traverse_graph(
                 }
             },
             Err(e) => {
-                // A query that fails to execute is reported as an empty result
-                // plus a warning, matching the per-transport behaviour this
-                // service replaces.
-                warning = Some(format!("Query issue: {e}"));
+                // A query that fails to execute is a real failure: an empty
+                // result would silently stand in for missing data.
+                return Err(ServiceError::unavailable(format!("Query failed: {e}")));
             }
         }
 

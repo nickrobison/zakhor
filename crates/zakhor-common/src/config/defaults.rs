@@ -8,6 +8,8 @@ impl Default for HttpConfig {
         Self {
             host: "127.0.0.1".to_string(),
             port: 3000,
+            auth_token: None,
+            allowed_origins: Vec::new(),
         }
     }
 }

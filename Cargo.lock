@@ -5289,6 +5289,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "gio",
+ "http-body-util",
  "oxiri",
  "oxrdf",
  "rmcp",
@@ -5297,6 +5298,7 @@ dependencies = [
  "serde_json",
  "tantivy",
  "tokio",
+ "tower",
  "tower-http",
  "tracing",
  "tracker-rs",
