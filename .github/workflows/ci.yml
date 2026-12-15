@@ -103,7 +103,7 @@ jobs:
         working-directory: ./ui
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       - uses: actions/setup-node@v7
@@ -121,7 +121,7 @@ jobs:
         working-directory: ./ui
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       - uses: actions/setup-node@v7
@@ -139,7 +139,7 @@ jobs:
         working-directory: ./ui
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       - uses: actions/setup-node@v7
@@ -159,7 +159,7 @@ jobs:
         working-directory: ./ui
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       - uses: actions/setup-node@v7
@@ -253,7 +253,7 @@ jobs:
             echo "WARNING: model pre-download did not complete — tests will attempt download at runtime"
           fi
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9
       - uses: astral-sh/setup-uv@v6
