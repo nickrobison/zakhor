@@ -25,8 +25,16 @@ impl MemoryHandler {
         let _guard = span.enter();
         let start = Instant::now();
 
+        // Entity lookup is synchronous; run it on the blocking pool.
+        let conn = self.conn.clone();
+        let pattern = args.pattern.clone();
+        let limit = args.limit;
         let result: Result<Json<QueryEntitiesResponse>, String> =
-            crate::service::run(|| query_entities(&self.conn, &args.pattern, args.limit)).map(Json);
+            tokio::task::spawn_blocking(move || {
+                crate::service::run(|| query_entities(&conn, &pattern, limit)).map(Json)
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("query_entities task join error: {e}")));
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         let result_label = if result.is_ok() { "success" } else { "error" };

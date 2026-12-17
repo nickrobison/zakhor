@@ -196,97 +196,109 @@ pub async fn list_decisions(
     Query(query): Query<DecisionListQuery>,
 ) -> ApiResult<Json<DecisionListResponse>> {
     let limit = clamp_limit(query.limit);
-    let q = query.q.as_deref();
     let status = validate_status(query.status.as_deref())?;
     let sort = validate_sort(query.sort.as_deref())?;
 
-    // Total count query
-    let count_sparql = build_count_query(q, status.as_deref());
-    let count_cursor = match state
-        .connection()
-        .query(&count_sparql, None::<&gio::Cancellable>)
-    {
-        Ok(cursor) => cursor,
-        Err(error) if is_missing_schema_error(&error.to_string()) => {
-            return Ok(Json(DecisionListResponse {
-                decisions: vec![],
-                count: 0,
-                total: 0,
-            }));
-        }
-        Err(e) => {
-            return Err(ApiError::internal(format!("SPARQL count error: {e}")));
-        }
-    };
+    // The listing queries are synchronous Tracker work; run them on the
+    // blocking pool so the async runtime is not blocked. HTTP keeps its own
+    // transport mapping: a missing graph schema is not an error, it is an
+    // empty result.
+    let state = state.clone();
+    let response = tokio::task::spawn_blocking(move || -> ApiResult<DecisionListResponse> {
+        let q = query.q.as_deref();
 
-    let total: usize = if count_cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        count_cursor.integer(0).max(0) as usize
-    } else {
-        0
-    };
+        // Total count query
+        let count_sparql = build_count_query(q, status.as_deref());
+        let count_cursor = match state
+            .connection()
+            .query(&count_sparql, None::<&gio::Cancellable>)
+        {
+            Ok(cursor) => cursor,
+            Err(error) if is_missing_schema_error(&error.to_string()) => {
+                return Ok(DecisionListResponse {
+                    decisions: vec![],
+                    count: 0,
+                    total: 0,
+                });
+            }
+            Err(e) => {
+                return Err(ApiError::internal(format!("SPARQL count error: {e}")));
+            }
+        };
 
-    // Data query
-    let data_sparql = build_list_query(q, status.as_deref(), sort.as_deref(), limit, query.offset);
-    let data_cursor = match state
-        .connection()
-        .query(&data_sparql, None::<&gio::Cancellable>)
-    {
-        Ok(cursor) => cursor,
-        Err(error) if is_missing_schema_error(&error.to_string()) => {
-            return Ok(Json(DecisionListResponse {
-                decisions: vec![],
-                count: 0,
-                total,
-            }));
+        let total: usize = if count_cursor
+            .next(None::<&gio::Cancellable>)
+            .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
+        {
+            count_cursor.integer(0).max(0) as usize
+        } else {
+            0
+        };
+
+        // Data query
+        let data_sparql =
+            build_list_query(q, status.as_deref(), sort.as_deref(), limit, query.offset);
+        let data_cursor = match state
+            .connection()
+            .query(&data_sparql, None::<&gio::Cancellable>)
+        {
+            Ok(cursor) => cursor,
+            Err(error) if is_missing_schema_error(&error.to_string()) => {
+                return Ok(DecisionListResponse {
+                    decisions: vec![],
+                    count: 0,
+                    total,
+                });
+            }
+            Err(e) => {
+                return Err(ApiError::internal(format!("SPARQL data error: {e}")));
+            }
+        };
+
+        let mut decisions = Vec::new();
+        while data_cursor
+            .next(None::<&gio::Cancellable>)
+            .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
+        {
+            let id = data_cursor
+                .string(0)
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let outcome = data_cursor
+                .string(1)
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            // The decision's real status; every decision created through
+            // DecisionModel has one, so an empty value would signal data
+            // corruption rather than a missing default.
+            let status = data_cursor
+                .string(2)
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let created = data_cursor.string(3).map(|s| s.to_string());
+            decisions.push(DecisionSummary {
+                id,
+                title: outcome,
+                status,
+                created,
+                // There is no per-decision modified *time*: Tracker maintains
+                // nrl:modified as a modification counter, which is not a
+                // displayable timestamp. Ordering by it is still honoured via
+                // `sort=modified`.
+                modified: None,
+            });
         }
-        Err(e) => {
-            return Err(ApiError::internal(format!("SPARQL data error: {e}")));
-        }
-    };
 
-    let mut decisions = Vec::new();
-    while data_cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        let id = data_cursor
-            .string(0)
-            .map(|s| s.to_string())
-            .unwrap_or_default();
-        let outcome = data_cursor
-            .string(1)
-            .map(|s| s.to_string())
-            .unwrap_or_default();
-        // The decision's real status; every decision created through
-        // DecisionModel has one, so an empty value would signal data
-        // corruption rather than a missing default.
-        let status = data_cursor
-            .string(2)
-            .map(|s| s.to_string())
-            .unwrap_or_default();
-        let created = data_cursor.string(3).map(|s| s.to_string());
-        decisions.push(DecisionSummary {
-            id,
-            title: outcome,
-            status,
-            created,
-            // There is no per-decision modified *time*: Tracker maintains
-            // nrl:modified as a modification counter, which is not a
-            // displayable timestamp. Ordering by it is still honoured via
-            // `sort=modified`.
-            modified: None,
-        });
-    }
-
-    let count = decisions.len();
-    Ok(Json(DecisionListResponse {
-        decisions,
-        count,
-        total,
-    }))
+        let count = decisions.len();
+        Ok(DecisionListResponse {
+            decisions,
+            count,
+            total,
+        })
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Decision list task failed: {e}")))??;
+    Ok(Json(response))
 }
 
 // ---------------------------------------------------------------------------

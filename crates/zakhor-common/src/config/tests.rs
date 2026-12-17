@@ -500,3 +500,63 @@ port = 0
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_http_allowed_origins_from_env() {
+    figment::Jail::expect_with(|jail| {
+        jail.clear_env();
+        jail.set_env(
+            "ZAKHOR_HTTP_ALLOWED_ORIGINS",
+            "http://localhost:5173, http://localhost:4173",
+        );
+        let config = Config::load_env_only().expect("config should load");
+        assert_eq!(
+            config.http.allowed_origins,
+            vec![
+                "http://localhost:5173".to_string(),
+                "http://localhost:4173".to_string()
+            ]
+        );
+        Ok(())
+    });
+}
+
+#[test]
+fn test_http_allowed_origins_from_toml_array() {
+    let dir = std::env::temp_dir().join(format!("zakhor-config-origins-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let path = dir.join("origins.toml");
+    std::fs::write(
+        &path,
+        r#"
+[http]
+host = "127.0.0.1"
+port = 3000
+allowed_origins = ["http://localhost:5173"]
+"#,
+    )
+    .expect("write toml");
+    figment::Jail::expect_with(|jail| {
+        jail.clear_env();
+        let config = Config::load_from(&path).expect("load");
+        assert_eq!(
+            config.http.allowed_origins,
+            vec!["http://localhost:5173".to_string()]
+        );
+        Ok(())
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_validate_rejects_invalid_origins() {
+    let mut config = Config::default();
+    config.http.allowed_origins = vec!["*".to_string()];
+    let err = config
+        .validate()
+        .expect_err("wildcard origin must be rejected");
+    assert!(err.to_string().contains("http.allowed_origins"));
+
+    config.http.allowed_origins = vec!["http://localhost:5173".to_string()];
+    config.validate().expect("absolute origins are accepted");
+}

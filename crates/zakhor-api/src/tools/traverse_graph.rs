@@ -30,16 +30,20 @@ impl MemoryHandler {
         let _guard = span.enter();
         let start = Instant::now();
 
-        let result: Result<Json<TraverseGraphResponse>, String> = (|| {
-            let response = crate::service::traverse_graph(
-                &self.conn,
-                &args.start_id,
-                args.depth,
-                &args.edge_types,
-            )
-            .map_err(|error| error.to_string())?;
-            Ok(Json(response))
-        })();
+        // Traversal is synchronous Tracker work; run it on the blocking pool
+        // so the async runtime is not blocked.
+        let conn = self.conn.clone();
+        let start_id = args.start_id.clone();
+        let depth = args.depth;
+        let edge_types = args.edge_types.clone();
+        let result: Result<Json<TraverseGraphResponse>, String> =
+            tokio::task::spawn_blocking(move || {
+                crate::service::traverse_graph(&conn, &start_id, depth, &edge_types)
+                    .map(Json)
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("traverse_graph task join error: {e}")));
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         let result_label = if result.is_ok() { "success" } else { "error" };

@@ -61,10 +61,77 @@ pub struct DatabaseConfig {
     pub path: PathBuf,
 }
 
+/// Deserialize a list of strings that may come from a TOML array or a
+/// comma-separated environment string (`ZAKHOR_HTTP_ALLOWED_ORIGINS`).
+fn deserialize_string_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct StringListVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for StringListVisitor {
+        type Value = Vec<String>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a sequence of strings or a comma-separated string")
+        }
+
+        fn visit_seq<S>(self, mut seq: S) -> Result<Self::Value, S::Error>
+        where
+            S: serde::de::SeqAccess<'de>,
+        {
+            let mut out = Vec::new();
+            while let Some(item) = seq.next_element::<String>()? {
+                out.push(item);
+            }
+            Ok(out)
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(split_csv(value))
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(Vec::new())
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(Vec::new())
+        }
+    }
+
+    deserializer.deserialize_any(StringListVisitor)
+}
+
+/// Split a comma-separated string, trimming whitespace and dropping empties.
+fn split_csv(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct HttpConfig {
     pub host: String,
     pub port: u16,
+    /// Origins allowed to make cross-origin requests to the HTTP API.
+    ///
+    /// Default is empty: browsers on other origins get no CORS grant at all
+    /// (the bundled UI is same-origin and needs nothing). Origins are matched
+    /// exactly, e.g. `http://localhost:5173` for a Vite dev server.
+    #[serde(default, deserialize_with = "deserialize_string_list")]
+    pub allowed_origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -185,6 +252,23 @@ impl Config {
                 value: self.http.host.clone(),
                 message: "http.host must not be empty".to_string(),
             });
+        }
+
+        for (index, origin) in self.http.allowed_origins.iter().enumerate() {
+            let trimmed = origin.trim();
+            if trimmed.is_empty()
+                || trimmed == "*"
+                || !(trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+            {
+                return Err(ConfigError::Invalid {
+                    key: format!("http.allowed_origins[{index}]"),
+                    value: origin.clone(),
+                    message: format!(
+                        "http.allowed_origins entries must be absolute origins like \
+                         'http://localhost:5173' (got '{origin}')"
+                    ),
+                });
+            }
         }
 
         if !(1..=u16::MAX).contains(&self.http.port) {

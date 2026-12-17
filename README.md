@@ -42,12 +42,18 @@ HTTP configuration can be overridden with environment variables:
 
 - `ZAKHOR_HTTP_HOST` — bind host, default `127.0.0.1`
 - `ZAKHOR_HTTP_PORT` — bind port, default `3000`
+- `ZAKHOR_HTTP_ALLOWED_ORIGINS` — comma-separated list of CORS origins (e.g. `http://localhost:5173`). Default: empty, so no cross-origin access is granted (the bundled UI is same-origin).
 
 Example:
 
 ```bash
 ZAKHOR_HTTP_HOST=0.0.0.0 ZAKHOR_HTTP_PORT=4000 cargo run -- --http
 ```
+
+CORS: cross-origin access is opt-in per configured origin. With the default
+empty list no origin receives `Access-Control-Allow-Origin` (the bundled UI is
+same-origin and needs none). The Swagger UI lives at `/api/v1/docs` and the
+OpenAPI document at `/api/v1/openapi.json`.
 
 Once running in HTTP mode, the server exposes:
 - MCP tools at `/mcp` via Streamable HTTP/SSE
@@ -131,6 +137,7 @@ seconds. Populate the index from existing memories with `rebuild_indexes`.
 | `ZAKHOR_DB_PATH` | Override the Tracker DB path |
 | `ZAKHOR_HTTP_HOST` | HTTP bind host (default `127.0.0.1`) |
 | `ZAKHOR_HTTP_PORT` | HTTP bind port (default `3000`) |
+| `ZAKHOR_HTTP_ALLOWED_ORIGINS` | Comma-separated CORS origins (default: deny cross-origin) |
 | `ZAKHOR_MODELS_CACHE_DIR` | Override the shared model cache directory (same as `[models].cache_dir`) |
 
 Any other `ZAKHOR_*` variable maps its remainder (after the prefix, underscores
@@ -138,7 +145,8 @@ converted to dots) onto the nested config section, e.g.
 `ZAKHOR_LLM_ENDPOINT` overrides `[llm] endpoint`, or
 `ZAKHOR_EXTRACTION_ENTITY_THRESHOLD` overrides `[extraction] entity_threshold`.
 Malformed TOML config files are a hard error at startup; out-of-range values
-(failing confidence/threshold/weight checks, bad ports, empty `http.host`, zero background workers)
+(failing confidence/threshold/weight checks, bad ports, empty `http.host`, zero background workers,
+malformed `http.allowed_origins`)
 also fail loudly instead of silently falling back to defaults.
 
 The SQLite/graph database path (`[database] path`, default `./zakhor-db`) intentionally

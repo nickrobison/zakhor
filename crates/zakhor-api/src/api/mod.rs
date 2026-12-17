@@ -16,9 +16,10 @@ use axum::{
 };
 use serde::Serialize;
 use std::sync::Arc;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+use zakhor_common::config::HttpConfig;
 use zakhor_model::pipeline::{EntityRef as IngEntityRef, Relation, StoreObservationArgs};
 use zakhor_search::IndexSyncManager;
 
@@ -52,6 +53,9 @@ impl ApiState {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 struct HealthResponse {
     status: &'static str,
+    /// Diagnostics for a failed check; absent when healthy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 #[derive(OpenApi)]
@@ -118,9 +122,20 @@ struct HealthResponse {
 )]
 pub struct ApiDoc;
 
-pub fn router(state: ApiState) -> Router {
+pub fn router(state: ApiState, http: HttpConfig) -> Router {
+    let allowed_origins = http.allowed_origins.clone();
     let cors = CorsLayer::new()
-        .allow_origin(Any)
+        // Cross-origin access is opt-in per configured origin; with an empty
+        // list no origin is granted (the bundled UI is same-origin and needs
+        // nothing).
+        .allow_origin(tower_http::cors::AllowOrigin::predicate(
+            move |origin, _parts| {
+                let presented = origin.to_str().unwrap_or_default();
+                allowed_origins
+                    .iter()
+                    .any(|allowed| allowed.eq_ignore_ascii_case(presented))
+            },
+        ))
         .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
         .allow_headers([header::CONTENT_TYPE]);
 
@@ -166,22 +181,40 @@ fn routes() -> Router<ApiState> {
     responses((status = OK, description = "Tracker health check", body = HealthResponse))
 )]
 async fn health(State(state): State<ApiState>) -> impl IntoResponse {
-    match tracker_is_available(state.connection()) {
-        Ok(true) => (StatusCode::OK, Json(HealthResponse { status: "ok" })).into_response(),
+    // The Tracker probe is synchronous FFI; keep it off the async runtime.
+    let conn = state.connection().clone();
+    let check = tokio::task::spawn_blocking(move || tracker_is_available(&conn))
+        .await
+        .unwrap_or_else(|error| Err(format!("Health check task failed: {error}")));
+
+    match check {
+        Ok(true) => (
+            StatusCode::OK,
+            Json(HealthResponse {
+                status: "ok",
+                error: None,
+            }),
+        )
+            .into_response(),
         Ok(false) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(HealthResponse {
                 status: "tracker_unavailable",
+                error: None,
             }),
         )
             .into_response(),
-        Err(_error) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(HealthResponse {
-                status: "tracker_unavailable",
-            }),
-        )
-            .into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "Health check query failed");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(HealthResponse {
+                    status: "tracker_unavailable",
+                    error: Some(error),
+                }),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -212,5 +245,94 @@ mod tests {
         assert!(value["components"]["schemas"]["HealthResponse"].is_object());
         assert!(value["components"]["schemas"]["ErrorBody"].is_object());
         assert!(value["components"]["schemas"]["StoreObservationArgs"].is_object());
+    }
+
+    /// Real Tracker DB in a temp dir; returns the router under test plus the
+    /// db path (kept alive until the router is dropped by the caller).
+    fn test_router(allowed_origins: &[&str]) -> Router {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let tag = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let path =
+            std::env::temp_dir().join(format!("zakhor-api-cors-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&path);
+        let conn = zakhor_storage::tracker_db::init_db(
+            path.to_str().expect("utf-8 temp path"),
+            &zakhor_common::config::extraction_defaults::default_relation_labels(),
+        )
+        .expect("init test db");
+
+        let http = HttpConfig {
+            allowed_origins: allowed_origins.iter().map(|o| o.to_string()).collect(),
+            ..HttpConfig::default()
+        };
+        router(ApiState::new(conn, None), http)
+    }
+
+    async fn send(
+        app: Router,
+        method: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+    ) -> axum::response::Response {
+        use tower::ServiceExt;
+
+        let mut builder = axum::http::Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = builder.body(axum::body::Body::empty()).expect("request");
+        app.oneshot(request).await.expect("service ready")
+    }
+
+    #[tokio::test]
+    async fn cors_origin_gated_by_configured_list() {
+        let denied = test_router(&["http://localhost:5173"]);
+        let response = send(
+            denied,
+            "GET",
+            "/api/v1/health",
+            &[("origin", "http://evil.example")],
+        )
+        .await;
+        assert!(
+            response
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none()
+        );
+
+        let granted = test_router(&["http://localhost:5173"]);
+        let response = send(
+            granted,
+            "GET",
+            "/api/v1/health",
+            &[("origin", "http://localhost:5173")],
+        )
+        .await;
+        assert_eq!(
+            response
+                .headers()
+                .get("access-control-allow-origin")
+                .and_then(|value| value.to_str().ok()),
+            Some("http://localhost:5173")
+        );
+    }
+
+    #[tokio::test]
+    async fn cors_denied_by_default() {
+        let app = test_router(&[]);
+        let response = send(
+            app,
+            "GET",
+            "/api/v1/health",
+            &[("origin", "http://localhost:5173")],
+        )
+        .await;
+        assert!(
+            response
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none()
+        );
     }
 }

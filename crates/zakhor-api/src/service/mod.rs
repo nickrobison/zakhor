@@ -33,6 +33,10 @@ pub enum ServiceError {
     Internal(String),
     /// The graph schema is not installed in the store.
     MissingSchema(String),
+    /// A backing store query could not be executed at all (tracker
+    /// unavailable, index not initialised). Results would be silently empty,
+    /// so this is surfaced as a real failure instead.
+    Unavailable(String),
 }
 
 impl ServiceError {
@@ -56,6 +60,10 @@ impl ServiceError {
         Self::MissingSchema(message.into())
     }
 
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self::Unavailable(message.into())
+    }
+
     /// Whether the graph schema is absent, i.e. the store exists but has not
     /// been initialised. Distinct from a failed query.
     pub fn is_missing_schema(&self) -> bool {
@@ -72,6 +80,7 @@ impl std::fmt::Display for ServiceError {
             | Self::NotFound(message)
             | Self::Conflict(message)
             | Self::MissingSchema(message)
+            | Self::Unavailable(message)
             | Self::Internal(message) => f.write_str(message),
         }
     }
@@ -89,6 +98,7 @@ pub fn run<T>(operation: impl FnOnce() -> ServiceResult<T>) -> Result<T, String>
         ServiceError::MissingSchema(message) => {
             format!("Knowledge graph schema is not initialised: {message}")
         }
+        ServiceError::Unavailable(message) => format!("Backing store unavailable: {message}"),
         ServiceError::Internal(message) => message,
     })
 }

@@ -103,81 +103,91 @@ pub async fn get_decision(
     }
     let decision_id = DecisionUri::parse(id)
         .map_err(|e| ApiError::bad_request(format!("Invalid decision id '{id}': {e}")))?;
-    let id = decision_id.as_str();
 
-    // Query all properties of this decision
-    let sparql = build_properties_query(id);
-    let cursor = state
-        .connection()
-        .query(&sparql, None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
+    // Decision detail is a series of synchronous Tracker queries; run them on
+    // the blocking pool so the async runtime is not blocked.
+    let state = state.clone();
+    let detail = tokio::task::spawn_blocking(move || -> ApiResult<DecisionDetail> {
+        let id = decision_id.as_str();
 
-    let zakhor_prefix = "http://zakhor/ns/";
-    let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-    let nrl_added = "http://tracker.api.gnome.org/ontology/v3/nrl#added";
-    let mut outcome = String::new();
-    let mut context = String::new();
-    let mut rationale = String::new();
-    let mut status = String::new();
-    let mut created: Option<String> = None;
-    let mut found_decision = false;
+        // Query all properties of this decision
+        let sparql = build_properties_query(id);
+        let cursor = state
+            .connection()
+            .query(&sparql, None::<&gio::Cancellable>)
+            .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
 
-    while cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        let p = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-        let o = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
+        let zakhor_prefix = "http://zakhor/ns/";
+        let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        let nrl_added = "http://tracker.api.gnome.org/ontology/v3/nrl#added";
+        let mut outcome = String::new();
+        let mut context = String::new();
+        let mut rationale = String::new();
+        let mut status = String::new();
+        let mut created: Option<String> = None;
+        let mut found_decision = false;
 
-        if p == rdf_type && o == format!("{}Decision", zakhor_prefix) {
-            found_decision = true;
-        } else if p == format!("{}decisionOutcome", zakhor_prefix) {
-            outcome = o;
-        } else if p == format!("{}decisionContext", zakhor_prefix) {
-            context = o;
-        } else if p == format!("{}decisionRationale", zakhor_prefix) {
-            rationale = o;
-        } else if p == format!("{}decisionStatus", zakhor_prefix) {
-            // The decision's real status ("active"/"superseded"), not a
-            // hardcoded default (#96).
-            status = o;
-        } else if p == nrl_added {
-            // Tracker-maintained creation timestamp.
-            created = Some(o);
+        while cursor
+            .next(None::<&gio::Cancellable>)
+            .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
+        {
+            let p = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
+            let o = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
+
+            if p == rdf_type && o == format!("{}Decision", zakhor_prefix) {
+                found_decision = true;
+            } else if p == format!("{}decisionOutcome", zakhor_prefix) {
+                outcome = o;
+            } else if p == format!("{}decisionContext", zakhor_prefix) {
+                context = o;
+            } else if p == format!("{}decisionRationale", zakhor_prefix) {
+                rationale = o;
+            } else if p == format!("{}decisionStatus", zakhor_prefix) {
+                // The decision's real status ("active"/"superseded"), not a
+                // hardcoded default (#96).
+                status = o;
+            } else if p == nrl_added {
+                // Tracker-maintained creation timestamp.
+                created = Some(o);
+            }
         }
-    }
 
-    if !found_decision {
-        return Err(ApiError::bad_request(format!("Decision not found: {id}")));
-    }
+        if !found_decision {
+            return Err(ApiError::bad_request(format!("Decision not found: {id}")));
+        }
 
-    // Fetch alternatives separately
-    let alternatives = fetch_alternatives(state.connection(), id)?;
+        // Fetch alternatives separately
+        let alternatives = fetch_alternatives(state.connection(), id)?;
 
-    let title = if outcome.is_empty() {
-        id.to_string()
-    } else {
-        outcome.clone()
-    };
+        let title = if outcome.is_empty() {
+            id.to_string()
+        } else {
+            outcome.clone()
+        };
 
-    Ok(Json(DecisionDetail {
-        id: id.to_string(),
-        title,
-        // A decision created through DecisionModel always has a status; an
-        // empty one signals corrupt data rather than a default.
-        status,
-        created,
-        // No per-decision modified *time* exists: Tracker's nrl:modified is
-        // a modification counter, not a displayable timestamp.
-        modified: None,
-        context,
-        outcome,
-        rationale,
-        alternatives,
-        evidence: vec![],
-        entities: vec![],
-        related_decision_ids: vec![],
-    }))
+        Ok(DecisionDetail {
+            id: id.to_string(),
+            title,
+            // A decision created through DecisionModel always has a status; an
+            // empty one signals corrupt data rather than a default.
+            status,
+            created,
+            // No per-decision modified *time* exists: Tracker's nrl:modified is
+            // a modification counter, not a displayable timestamp.
+            modified: None,
+            context,
+            outcome,
+            rationale,
+            alternatives,
+            evidence: vec![],
+            entities: vec![],
+            related_decision_ids: vec![],
+        })
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Decision detail task failed: {e}")))??;
+
+    Ok(Json(detail))
 }
 
 #[utoipa::path(

@@ -43,10 +43,27 @@ impl MemoryHandler {
         };
         let mut index_synced = false;
 
-        let result: Result<Json<RecordDecisionResponse>, String> = crate::service::run(|| {
-            let outcome = service_record_decision(&self.conn, &input)?;
-            Ok(Json(to_record_decision_response(outcome, index_synced)))
-        });
+        // Precompute the index text before `input` moves into the blocking
+        // task; pure string building, no FFI.
+        let index_text = index_text_for(
+            &input.context,
+            &input.outcome,
+            &input.rationale,
+            &input.alternatives,
+        );
+
+        // DecisionModel::create is synchronous Tracker work; run it on the
+        // blocking pool so the async runtime is not blocked.
+        let conn = self.conn.clone();
+        let result: Result<Json<RecordDecisionResponse>, String> =
+            tokio::task::spawn_blocking(move || {
+                crate::service::run(|| {
+                    let outcome = service_record_decision(&conn, &input)?;
+                    Ok(Json(to_record_decision_response(outcome, index_synced)))
+                })
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("record_decision task join error: {e}")));
 
         // Index the decision so it is retrievable via search. A decision carries
         // no nie:plainTextContent, so without this it would be write-only.
@@ -57,12 +74,6 @@ impl MemoryHandler {
             && let Some(decision_uri) = result.as_ref().ok().map(|resp| resp.0.decision_uri.clone())
         {
             let log_uri = decision_uri;
-            let index_text = index_text_for(
-                &input.context,
-                &input.outcome,
-                &input.rationale,
-                &input.alternatives,
-            );
             let sync_uri = log_uri.clone();
             match tokio::task::spawn_blocking(move || {
                 mgr.sync_observation(&sync_uri, &index_text, &[])

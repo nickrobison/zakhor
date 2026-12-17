@@ -35,10 +35,18 @@ impl MemoryHandler {
             mode: SearchMode::Hybrid,
         };
 
-        let result: Result<Json<SearchHybridResponse>, String> = crate::service::run(|| {
-            let response = search(self.sync_mgr.as_deref(), &request)?;
-            Ok(Json(response))
-        });
+        // Index lookups are synchronous; run them on the blocking pool so
+        // the async runtime is not blocked.
+        let sync_mgr = self.sync_mgr.clone();
+        let result: Result<Json<SearchHybridResponse>, String> =
+            tokio::task::spawn_blocking(move || {
+                crate::service::run(|| {
+                    let response = search(sync_mgr.as_deref(), &request)?;
+                    Ok(Json(response))
+                })
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Search task join error: {e}")));
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         let result_label = if result.is_ok() { "success" } else { "error" };

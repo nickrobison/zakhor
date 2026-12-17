@@ -30,7 +30,13 @@ pub struct ProjectListResponse {
     )
 )]
 pub async fn list_projects(State(state): State<ApiState>) -> ApiResult<Json<ProjectListResponse>> {
-    let projects = crate::project::list_projects(state.connection()).map_err(ApiError::internal)?;
+    // Project listing is synchronous SPARQL work; run it on the blocking pool.
+    let state = state.clone();
+    let result =
+        tokio::task::spawn_blocking(move || crate::project::list_projects(state.connection()))
+            .await
+            .map_err(|e| ApiError::internal(format!("Project query task failed: {e}")))?;
+    let projects = result.map_err(ApiError::internal)?;
     let items: Vec<ProjectItem> = projects
         .into_iter()
         // list_projects already drops rows whose stored URI will not parse.

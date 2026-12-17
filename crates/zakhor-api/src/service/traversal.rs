@@ -24,6 +24,43 @@ pub fn clamp_depth(depth: u32) -> u32 {
     depth.clamp(1, MAX_TRAVERSE_DEPTH)
 }
 
+/// Read one `?s ?p ?o` row from a SPARQL cursor.
+fn read_triple(cursor: &tracker::SparqlCursor) -> TripleResult {
+    let s = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
+    let p = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
+    let o = cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
+    TripleResult {
+        subject: s,
+        predicate: p,
+        object: o,
+    }
+}
+
+/// Drain a `?s ?p ?o` cursor into `triples`.
+///
+/// When `limit` is set, stops before pushing a row once `triples` already
+/// holds `limit` rows and reports that truncation happened.
+fn drain_triples(
+    cursor: &tracker::SparqlCursor,
+    triples: &mut Vec<TripleResult>,
+    limit: Option<usize>,
+) -> ServiceResult<bool> {
+    loop {
+        match cursor.next(None::<&gio::Cancellable>) {
+            Ok(true) => {
+                if limit.is_some_and(|limit| triples.len() >= limit) {
+                    return Ok(true);
+                }
+                triples.push(read_triple(cursor));
+            }
+            Ok(false) => return Ok(false),
+            Err(e) => {
+                return Err(ServiceError::internal(format!("Cursor error: {e}")));
+            }
+        }
+    }
+}
+
 /// Run a traversal and normalise the result shape.
 pub fn traverse_graph(
     conn: &tracker::SparqlConnection,
@@ -39,41 +76,19 @@ pub fn traverse_graph(
 
     if depth <= 1 {
         let mut triples: Vec<TripleResult> = Vec::new();
-        let mut truncated = false;
-        let mut warning: Option<String> = None;
+        let warning: Option<String> = None;
 
         let sparql =
             build_traverse_query(start_id, depth, edge_types).map_err(ServiceError::bad_request)?;
-        match conn.query(&sparql, None::<&gio::Cancellable>) {
-            Ok(cursor) => loop {
-                match cursor.next(None::<&gio::Cancellable>) {
-                    Ok(true) => {
-                        if triples.len() >= MAX_TRAVERSE_TRIPLES {
-                            truncated = true;
-                            break;
-                        }
-                        let s = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-                        let p = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-                        let o = cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
-                        triples.push(TripleResult {
-                            subject: s,
-                            predicate: p,
-                            object: o,
-                        });
-                    }
-                    Ok(false) => break,
-                    Err(e) => {
-                        return Err(ServiceError::internal(format!("Cursor error: {e}")));
-                    }
-                }
-            },
+        let cursor = match conn.query(&sparql, None::<&gio::Cancellable>) {
+            Ok(cursor) => cursor,
             Err(e) => {
-                // A query that fails to execute is reported as an empty result
-                // plus a warning, matching the per-transport behaviour this
-                // service replaces.
-                warning = Some(format!("Query issue: {e}"));
+                // A query that fails to execute is a real failure: an empty
+                // result would silently stand in for missing data.
+                return Err(ServiceError::unavailable(format!("Query failed: {e}")));
             }
-        }
+        };
+        let truncated = drain_triples(&cursor, &mut triples, Some(MAX_TRAVERSE_TRIPLES))?;
 
         return Ok(TraverseGraphResponse {
             count: triples.len() as u64,
@@ -169,22 +184,7 @@ pub fn query_depth1(
         .map_err(|e| ServiceError::internal(format!("Query failed: {e}")))?;
 
     let mut triples = Vec::new();
-    loop {
-        match cursor.next(None::<&gio::Cancellable>) {
-            Ok(true) => {
-                let s = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-                let p = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-                let o = cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
-                triples.push(TripleResult {
-                    subject: s,
-                    predicate: p,
-                    object: o,
-                });
-            }
-            Ok(false) => break,
-            Err(e) => return Err(ServiceError::internal(format!("Cursor error: {e}"))),
-        }
-    }
+    drain_triples(&cursor, &mut triples, None)?;
     Ok(triples)
 }
 

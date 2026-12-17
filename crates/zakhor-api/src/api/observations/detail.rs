@@ -77,61 +77,71 @@ pub async fn get_observation(
     }
     let observation_id = ObservationUri::parse(id)
         .map_err(|e| ApiError::bad_request(format!("Invalid observation id '{id}': {e}")))?;
-    let id = observation_id.as_str();
 
-    // Fetch detail fields
-    let cursor = state
-        .connection()
-        .query(
-            &build_observation_detail_query(id),
-            None::<&gio::Cancellable>,
-        )
-        .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
+    // Observation detail is a series of synchronous Tracker queries; run them
+    // on the blocking pool so the async runtime is not blocked.
+    let state = state.clone();
+    let detail = tokio::task::spawn_blocking(move || -> ApiResult<ObservationDetail> {
+        let id = observation_id.as_str();
 
-    let mut content = String::new();
-    let mut created_at: Option<String> = None;
-    let mut found = false;
-
-    while cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        found = true;
-        content = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-        created_at = cursor.string(2).map(|s| s.to_string());
-    }
-
-    if !found {
-        return Err(ApiError::not_found(format!("Observation not found: {id}")));
-    }
-
-    // Fetch entity references
-    let entity_refs = {
+        // Fetch detail fields
         let cursor = state
             .connection()
             .query(
-                &build_observation_entities_query(id),
+                &build_observation_detail_query(id),
                 None::<&gio::Cancellable>,
             )
             .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
-        let mut refs = Vec::new();
+
+        let mut content = String::new();
+        let mut created_at: Option<String> = None;
+        let mut found = false;
+
         while cursor
             .next(None::<&gio::Cancellable>)
             .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
         {
-            if let Some(entity) = cursor.string(0).map(|s| s.to_string()) {
-                refs.push(entity);
-            }
+            found = true;
+            content = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
+            created_at = cursor.string(2).map(|s| s.to_string());
         }
-        refs
-    };
 
-    Ok(Json(ObservationDetail {
-        id: id.to_string(),
-        content,
-        created_at,
-        entity_refs,
-    }))
+        if !found {
+            return Err(ApiError::not_found(format!("Observation not found: {id}")));
+        }
+
+        // Fetch entity references
+        let entity_refs = {
+            let cursor = state
+                .connection()
+                .query(
+                    &build_observation_entities_query(id),
+                    None::<&gio::Cancellable>,
+                )
+                .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
+            let mut refs = Vec::new();
+            while cursor
+                .next(None::<&gio::Cancellable>)
+                .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
+            {
+                if let Some(entity) = cursor.string(0).map(|s| s.to_string()) {
+                    refs.push(entity);
+                }
+            }
+            refs
+        };
+
+        Ok(ObservationDetail {
+            id: id.to_string(),
+            content,
+            created_at,
+            entity_refs,
+        })
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Observation detail task failed: {e}")))??;
+
+    Ok(Json(detail))
 }
 
 // ---------------------------------------------------------------------------

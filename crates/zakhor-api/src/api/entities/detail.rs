@@ -140,68 +140,78 @@ pub async fn get_entity(
     }
     let entity_id = EntityUri::parse(id)
         .map_err(|e| ApiError::bad_request(format!("Invalid entity id '{id}': {e}")))?;
-    let id = entity_id.as_str();
 
-    // Get entity properties
-    let sparql = build_entity_properties_query(id);
-    let cursor = state
-        .connection()
-        .query(&sparql, None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
+    // Entity detail is a series of synchronous Tracker queries; run them on
+    // the blocking pool so the async runtime is not blocked.
+    let state = state.clone();
+    let detail = tokio::task::spawn_blocking(move || -> ApiResult<EntityDetail> {
+        let id = entity_id.as_str();
 
-    let zakhor_prefix = "http://zakhor/ns/";
-    let rdfs_label = "http://www.w3.org/2000/01/rdf-schema#label";
-    let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-    let mut label = String::new();
-    let mut types = Vec::new();
-    let mut found_entity = false;
+        // Get entity properties
+        let sparql = build_entity_properties_query(id);
+        let cursor = state
+            .connection()
+            .query(&sparql, None::<&gio::Cancellable>)
+            .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
 
-    while cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        let p = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-        let o = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
+        let zakhor_prefix = "http://zakhor/ns/";
+        let rdfs_label = "http://www.w3.org/2000/01/rdf-schema#label";
+        let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        let mut label = String::new();
+        let mut types = Vec::new();
+        let mut found_entity = false;
 
-        if p == rdfs_label {
-            label = o;
-        } else if p == rdf_type && o == format!("{}Entity", zakhor_prefix) {
-            found_entity = true;
-        } else if p == rdf_type && o != format!("{}Entity", zakhor_prefix) {
-            // Capture additional type badges
-            let type_name = o
-                .trim_start_matches(zakhor_prefix)
-                .trim_start_matches("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
-                .to_string();
-            if !type_name.is_empty() && type_name != "Class" && type_name != "Resource" {
-                types.push(type_name);
+        while cursor
+            .next(None::<&gio::Cancellable>)
+            .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
+        {
+            let p = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
+            let o = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
+
+            if p == rdfs_label {
+                label = o;
+            } else if p == rdf_type && o == format!("{}Entity", zakhor_prefix) {
+                found_entity = true;
+            } else if p == rdf_type && o != format!("{}Entity", zakhor_prefix) {
+                // Capture additional type badges
+                let type_name = o
+                    .trim_start_matches(zakhor_prefix)
+                    .trim_start_matches("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
+                    .to_string();
+                if !type_name.is_empty() && type_name != "Class" && type_name != "Resource" {
+                    types.push(type_name);
+                }
             }
         }
-    }
 
-    if !found_entity && label.is_empty() {
-        return Err(ApiError::bad_request(format!("Entity not found: {id}")));
-    }
+        if !found_entity && label.is_empty() {
+            return Err(ApiError::bad_request(format!("Entity not found: {id}")));
+        }
 
-    if types.is_empty() {
-        types.push("Entity".to_string());
-    }
+        if types.is_empty() {
+            types.push("Entity".to_string());
+        }
 
-    // Fetch related observations
-    let observations = fetch_entity_observations(state.connection(), id)?;
+        // Fetch related observations
+        let observations = fetch_entity_observations(state.connection(), id)?;
 
-    // Fetch relationships
-    let relationships = fetch_entity_relations(state.connection(), id)?;
+        // Fetch relationships
+        let relationships = fetch_entity_relations(state.connection(), id)?;
 
-    Ok(Json(EntityDetail {
-        uri: entity_id,
-        label,
-        types,
-        related_decisions: vec![],
-        related_observations: observations,
-        relationships,
-        source_locations: vec![],
-    }))
+        Ok(EntityDetail {
+            uri: entity_id,
+            label,
+            types,
+            related_decisions: vec![],
+            related_observations: observations,
+            relationships,
+            source_locations: vec![],
+        })
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Entity detail task failed: {e}")))??;
+
+    Ok(Json(detail))
 }
 
 #[utoipa::path(
@@ -248,7 +258,13 @@ pub async fn get_entity_observations(
     let entity_id = EntityUri::parse(id)
         .map_err(|e| ApiError::bad_request(format!("Invalid entity id '{id}': {e}")))?;
 
-    let observations = fetch_entity_observations(state.connection(), entity_id.as_str())?;
+    // Entity lookup is synchronous; run it on the blocking pool.
+    let state = state.clone();
+    let observations = tokio::task::spawn_blocking(move || {
+        fetch_entity_observations(state.connection(), entity_id.as_str())
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Entity observations task failed: {e}")))??;
     let count = observations.len();
 
     Ok(Json(EntityObservationsResponse {

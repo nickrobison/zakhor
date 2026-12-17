@@ -60,7 +60,7 @@ enum LogFormat {
     version,
     about,
     long_about = None,
-    after_help = "Environment variables:\n  ZAKHOR_DB_PATH          Database path override\n  ZAKHOR_HTTP_HOST        HTTP bind host (default: 127.0.0.1)\n  ZAKHOR_HTTP_PORT        HTTP bind port (default: 3000)\n  ZAKHOR_MODELS_CACHE_DIR Model cache override (same as [models].cache_dir in config)\n\nConfig file (first match wins):\n  -c, --config PATH                    Explicit path (error if missing)\n  ./zakhor.toml                        Working-directory config (legacy)\n  $XDG_CONFIG_HOME/zakhor/zakhor.toml  User config (default ~/.config/zakhor/zakhor.toml)\n\nModel cache (FastEmbed + GLiNER share one directory):\n  [models].cache_dir in config, else $XDG_CACHE_HOME/zakhor/models (~/.cache/zakhor/models)\n\nEphemeral mode:\n  --ephemeral           Creates a fresh Tracker DB in a temp directory (wiped on each startup)\n\nLogging:\n  RUST_LOG              Overrides --log-level for crate-level control (e.g. \"debug,zakhor_api=trace\")"
+    after_help = "Environment variables:\n  ZAKHOR_DB_PATH          Database path override\n  ZAKHOR_HTTP_HOST        HTTP bind host (default: 127.0.0.1)\n  ZAKHOR_HTTP_PORT        HTTP bind port (default: 3000)\n  ZAKHOR_HTTP_ALLOWED_ORIGINS\n                          Comma-separated CORS origins (default: deny cross-origin)\n  ZAKHOR_MODELS_CACHE_DIR Model cache override (same as [models].cache_dir in config)\n\nConfig file (first match wins):\n  -c, --config PATH                    Explicit path (error if missing)\n  ./zakhor.toml                        Working-directory config (legacy)\n  $XDG_CONFIG_HOME/zakhor/zakhor.toml  User config (default ~/.config/zakhor/zakhor.toml)\n\nModel cache (FastEmbed + GLiNER share one directory):\n  [models].cache_dir in config, else $XDG_CACHE_HOME/zakhor/models (~/.cache/zakhor/models)\n\nEphemeral mode:\n  --ephemeral           Creates a fresh Tracker DB in a temp directory (wiped on each startup)\n\nLogging:\n  RUST_LOG              Overrides --log-level for crate-level control (e.g. \"debug,zakhor_api=trace\")"
 )]
 struct Cli {
     /// Serve MCP over Streamable HTTP/SSE instead of stdio
@@ -130,7 +130,7 @@ async fn serve_combined(
         ServeDir::new("ui/dist").not_found_service(ServeFile::new("ui/dist/index.html"));
 
     // Combine API router with MCP routes and SPA fallback
-    let app = router(api_state)
+    let app = router(api_state, cfg.http.clone())
         .route("/mcp", any_service(mcp_service.clone()))
         .route("/mcp/*path", any_service(mcp_service))
         .fallback_service(spa_service);

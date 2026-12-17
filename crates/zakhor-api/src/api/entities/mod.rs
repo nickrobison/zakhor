@@ -65,11 +65,18 @@ pub async fn list_entities(
     Query(query): Query<EntityListQuery>,
 ) -> ApiResult<Json<EntityListResponse>> {
     let limit = clamp_limit(query.limit);
-    let pattern = query.q.trim();
+    let pattern = query.q.trim().to_string();
 
     // HTTP keeps its own transport mapping: a missing graph schema is not an
     // error, it is an empty result.
-    let response = match crate::service::query_entities(state.connection(), pattern, limit) {
+    // Entity lookup is synchronous; run it on the blocking pool.
+    let state = state.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        crate::service::query_entities(state.connection(), &pattern, limit)
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("Entity query task failed: {e}")))?;
+    let response = match result {
         Ok(response) => response,
         Err(err) if err.is_missing_schema() => {
             return Ok(Json(EntityListResponse {

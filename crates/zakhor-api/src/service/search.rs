@@ -32,10 +32,11 @@ pub fn clamp_limit(limit: u32) -> u32 {
 
 /// Run hybrid/lexical/semantic search over the sync manager's indexes.
 ///
-/// Returns an empty result plus a warning when the manager is unavailable,
-/// matching the historical transport behaviour. When indexes are available the
-/// result carries a warning when semantic search is disabled, so a lexical-only
-/// answer is never presented as an untagged full search.
+/// Fails with [`ServiceError::Unavailable`] when the manager is not
+/// configured, so callers report a real error instead of an empty success.
+/// When indexes are available the result carries a warning when semantic
+/// search is disabled, so a lexical-only answer is never presented as an
+/// untagged full search.
 pub fn search(
     sync_mgr: Option<&IndexSyncManager>,
     req: &SearchRequest,
@@ -45,11 +46,9 @@ pub fn search(
         return Err(ServiceError::bad_request("q is required"));
     }
     let Some(mgr) = sync_mgr else {
-        return Ok(SearchHybridResponse {
-            results: vec![],
-            count: 0,
-            warning: Some("Indexes not available".to_string()),
-        });
+        return Err(ServiceError::unavailable(
+            "Indexes not available: index sync manager is not configured",
+        ));
     };
 
     let limit = clamp_limit(req.limit) as usize;
