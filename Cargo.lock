@@ -5311,16 +5311,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zakhor-code"
-version = "0.1.0"
-dependencies = [
- "gio",
- "tracing",
- "tracker-rs",
- "zakhor-storage",
-]
-
-[[package]]
 name = "zakhor-common"
 version = "0.1.0"
 dependencies = [

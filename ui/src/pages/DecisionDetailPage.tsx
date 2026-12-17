@@ -154,7 +154,6 @@ export function DecisionDetailPage() {
                 <TabsList>
                   <TabsTrigger value="evidence">Evidence</TabsTrigger>
                   <TabsTrigger value="entities">Entities</TabsTrigger>
-                  <TabsTrigger value="code">Code impact</TabsTrigger>
                   <TabsTrigger value="related">Related</TabsTrigger>
                   <TabsTrigger value="graph">Graph</TabsTrigger>
                 </TabsList>
@@ -190,23 +189,6 @@ export function DecisionDetailPage() {
                             <span className="text-sm">{entity.label}</span>
                           </div>
                         ))
-                      )}
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                <TabsContent value="code">
-                  <Card>
-                    <CardContent className="pt-6 space-y-2">
-                      {decision.code_references && decision.code_references.length > 0 ? (
-                        decision.code_references.map((ref, idx) => (
-                          <div key={idx} className="space-y-1">
-                            <p className="text-sm font-medium">{ref.file_path}</p>
-                            {ref.repo && <p className="text-xs text-muted-foreground">{ref.repo}</p>}
-                          </div>
-                        ))
-                      ) : (
-                        <p className="text-sm text-muted-foreground">No code references.</p>
                       )}
                     </CardContent>
                   </Card>

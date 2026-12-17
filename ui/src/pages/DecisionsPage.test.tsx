@@ -65,9 +65,6 @@ const mockDetailDecision: DecisionDetail = {
     { uri: "urn:zakhor:entity:graph-viz", label: "Graph Visualization" },
   ],
   related_decision_ids: ["decision-2"],
-  code_references: [
-    { file_path: "src/components/graph/GraphView.tsx", repo: "zakhor/zakhor" },
-  ],
 };
 
 const mockProvenance: ProvenanceResponse = {
@@ -367,14 +364,6 @@ describe("DecisionDetailPage", () => {
     expect(screen.getByRole("link", { name: "decision-2" })).toHaveAttribute("href", "/decisions/decision-2");
   });
 
-  it("renders code impact tab", async () => {
-    renderDecisionDetailPage();
-
-    await waitFor(() => screen.getByRole("tab", { name: /code/i }));
-
-    expect(screen.getByRole("tab", { name: /code/i })).toBeInTheDocument();
-  });
-
   it("renders graph tab", async () => {
     renderDecisionDetailPage();
 
@@ -400,14 +389,6 @@ describe("DecisionDetailPage", () => {
       return element?.textContent?.includes("85%") ?? false;
     });
     expect(confidenceMatches.length).toBeGreaterThan(0);
-  });
-
-  it("displays code references in code tab", async () => {
-    renderDecisionDetailPage();
-
-    await waitFor(() => screen.getByText(/react flow for graph visualization/i));
-
-    expect(screen.getByRole("tab", { name: /code/i })).toBeInTheDocument();
   });
 
   it("renders provenance chain", async () => {

@@ -35,14 +35,6 @@ pub fn tool_call_iri() -> &'static Iri {
     iri!("http://zakhor/ns/ToolCall")
 }
 
-pub fn code_container_iri() -> &'static Iri {
-    iri!("http://zakhor/ns/CodeContainer")
-}
-
-pub fn code_symbol_iri() -> &'static Iri {
-    iri!("http://zakhor/ns/CodeSymbol")
-}
-
 // --- Predicate IRIs ---
 
 pub fn has_entity_iri() -> &'static Iri {
@@ -154,10 +146,6 @@ pub fn belongs_to_repository_iri() -> &'static Iri {
     iri!("http://zakhor/ns/belongsToRepository")
 }
 
-pub fn code_location_iri() -> &'static Iri {
-    iri!("http://zakhor/ns/codeLocation")
-}
-
 // --- Observation properties ---
 
 pub fn observation_content_iri() -> &'static Iri {
@@ -194,16 +182,4 @@ pub fn graph_importance_iri() -> &'static Iri {
 
 pub fn provenance_quality_iri() -> &'static Iri {
     iri!("http://zakhor/ns/provenanceQuality")
-}
-
-pub fn code_language_iri() -> &'static Iri {
-    iri!("http://zakhor/ns/codeLanguage")
-}
-
-pub fn code_symbol_kind_iri() -> &'static Iri {
-    iri!("http://zakhor/ns/codeSymbolKind")
-}
-
-pub fn code_line_start_iri() -> &'static Iri {
-    iri!("http://zakhor/ns/codeLineStart")
 }

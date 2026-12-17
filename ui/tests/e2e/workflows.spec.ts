@@ -116,25 +116,6 @@ test.describe("Zakhor web UI workflows", () => {
     await expect(page.getByText("Large graph — consider narrowing search.")).toBeVisible();
   });
 
-  test("code integration searches and switches repository, file, and symbol tabs", async ({ page }) => {
-    await page.goto("/code");
-
-    await expect(page.getByRole("heading", { name: /code integration/i })).toBeVisible();
-    await expect(page.getByText("No code references found for an entity ID or search query")).toBeVisible();
-
-    await page.getByLabel("Entity ID or search query").fill("entity:react-flow");
-    await page.getByRole("button", { name: "Search" }).click();
-
-    await expect(page.getByRole("tab", { name: "Repositories" })).toBeVisible();
-    await expect(page.getByText("zakhor/zakhor")).toBeVisible();
-
-    await page.getByRole("tab", { name: "Files" }).click();
-    await expect(page.getByText("src/components/graph/GraphView.tsx")).toBeVisible();
-
-    await page.getByRole("tab", { name: "Symbols" }).click();
-    await expect(page.getByText("GraphView", { exact: true })).toBeVisible();
-  });
-
   test("administration console shows status, confirms rebuild, and updates success state", async ({ page }) => {
     await page.goto("/admin");
 

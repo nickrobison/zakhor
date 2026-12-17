@@ -67,7 +67,6 @@ export const apiFixtures = {
       { uri: "entity:graph-viz", label: "Graph Visualization" },
     ],
     related_decision_ids: ["decision-2"],
-    code_references: [{ file_path: "src/components/graph/GraphView.tsx", repo: "zakhor/zakhor" }],
   },
   provenance: {
     chain: [
@@ -143,13 +142,6 @@ export const apiFixtures = {
     count: 2,
     warning: null,
   },
-  code: {
-    repositories: [
-      { name: "zakhor/zakhor", url: "https://github.com/zakhor/zakhor", description: "Zakhor knowledge graph server" },
-    ],
-    files: [{ path: "src/components/graph/GraphView.tsx", repository: "zakhor/zakhor", language: "TypeScript" }],
-    symbols: [{ name: "GraphView", kind: "component", file_path: "src/components/graph/GraphView.tsx", line: 12 }],
-  },
 };
 
 export async function mockApi(page: Page) {
@@ -221,11 +213,6 @@ export async function mockApi(page: Page) {
     if (path === "/api/v1/graph/traverse") {
       const warning = url.searchParams.get("depth") === "3" ? "Large graph — consider narrowing search." : null;
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...apiFixtures.graph, warning }) });
-      return;
-    }
-
-    if (path === "/api/v1/code") {
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(apiFixtures.code) });
       return;
     }
 

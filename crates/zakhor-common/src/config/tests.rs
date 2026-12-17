@@ -16,7 +16,6 @@ fn test_default_config() {
     assert_eq!(config.llm.model, "llama3");
     assert_eq!(config.entity_resolution.alias_threshold, 1.0);
     assert_eq!(config.ranking.lexical_weight, 0.3);
-    assert_eq!(config.code_indexing.max_parallel_parsers, 4);
     assert_eq!(config.tool_capture.max_evidence_per_decision, 50);
     assert_eq!(config.background.worker_count, 2);
     assert!(config.extraction.model_path.as_os_str().is_empty());
@@ -55,10 +54,6 @@ provenance_quality_weight = 0.1
 lexical_weight = 0.3
 semantic_weight = 0.2
 
-[code_indexing]
-max_parallel_parsers = 8
-repo_poll_interval_secs = 600
-
 [tool_capture]
 max_evidence_per_decision = 100
 session_timeout_minutes = 30
@@ -84,7 +79,6 @@ relation_threshold = 0.55
     assert_eq!(config.entity_resolution.tantivy_threshold, 0.8);
     assert_eq!(config.entity_resolution.fastembed_threshold, 0.7);
     assert_eq!(config.ranking.graph_importance_weight, 0.4);
-    assert_eq!(config.code_indexing.max_parallel_parsers, 8);
     assert_eq!(config.tool_capture.max_evidence_per_decision, 100);
     assert_eq!(config.background.worker_count, 4);
     assert_eq!(

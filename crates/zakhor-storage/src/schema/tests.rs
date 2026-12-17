@@ -209,8 +209,3 @@ fn test_ontology_file_each_triple_terminated() {
         );
     }
 }
-
-#[test]
-fn test_nrl_constant_correct() {
-    assert_eq!(NRL, "http://tracker.api.gnome.org/ontology/v3/nrl#");
-}

@@ -387,25 +387,6 @@ const OPENAPI_JSON: &str = r##"{
           }
         }
       }
-    },
-    "/api/v1/code": {
-      "get": {
-        "operationId": "getCode",
-        "parameters": [
-          { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "repo", "in": "query", "required": false, "schema": { "type": "string" } }
-        ],
-        "responses": {
-          "200": {
-            "description": "Code references",
-            "content": {
-              "application/json": {
-                "schema": { "$ref": "#/components/schemas/CodeResponse" }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -730,52 +711,6 @@ const OPENAPI_JSON: &str = r##"{
           "semantic_vectors": { "type": "integer", "format": "uint", "minimum": 0 },
           "last_rebuild_at_ms": { "type": ["integer", "null"], "format": "uint64" },
           "indexes_available": { "type": "boolean" }
-        }
-      },
-      "CodeRepository": {
-        "type": "object",
-        "required": ["name"],
-        "properties": {
-          "name": { "type": "string" },
-          "url": { "type": ["string", "null"] },
-          "description": { "type": ["string", "null"] }
-        }
-      },
-      "CodeFile": {
-        "type": "object",
-        "required": ["path"],
-        "properties": {
-          "path": { "type": "string" },
-          "repository": { "type": ["string", "null"] },
-          "language": { "type": ["string", "null"] }
-        }
-      },
-      "CodeSymbol": {
-        "type": "object",
-        "required": ["name", "kind", "file_path", "line"],
-        "properties": {
-          "name": { "type": "string" },
-          "kind": { "type": "string" },
-          "file_path": { "type": "string" },
-          "line": { "type": "integer", "format": "uint32", "minimum": 0 }
-        }
-      },
-      "CodeResponse": {
-        "type": "object",
-        "required": ["files", "symbols", "repositories"],
-        "properties": {
-          "files": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/CodeFile" }
-          },
-          "symbols": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/CodeSymbol" }
-          },
-          "repositories": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/CodeRepository" }
-          }
         }
       }
     }

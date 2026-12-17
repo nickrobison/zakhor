@@ -29,12 +29,6 @@ export const evidenceItemSchema = z.object({
 });
 export type EvidenceItem = z.infer<typeof evidenceItemSchema>;
 
-export const codeReferenceSchema = z.object({
-  file_path: z.string(),
-  repo: z.string().nullable().optional(),
-});
-export type CodeReference = z.infer<typeof codeReferenceSchema>;
-
 export const decisionDetailSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -50,7 +44,6 @@ export const decisionDetailSchema = z.object({
   evidence: z.array(evidenceItemSchema),
   entities: z.array(z.object({ uri: z.string(), label: z.string() })),
   related_decision_ids: z.array(z.string()),
-  code_references: z.array(codeReferenceSchema).nullable().optional(),
 });
 export type DecisionDetail = z.infer<typeof decisionDetailSchema>;
 

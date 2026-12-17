@@ -37,14 +37,6 @@ const NAL_NRL_PREFIX: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://tracker.api.gnome.org/ontology/v3/nrl#prefix");
 const NAL_NRL_LAST_MODIFIED: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://tracker.api.gnome.org/ontology/v3/nrl#lastModified");
-const NAL_XSD_STRING: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#string");
-const NAL_XSD_INTEGER: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#integer");
-const NAL_XSD_DOUBLE: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#double");
-const NAL_XSD_BOOLEAN: NamedNodeRef<'static> =
-    NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#boolean");
 const NAL_XSD_DATE_TIME: NamedNodeRef<'static> =
     NamedNodeRef::new_unchecked("http://www.w3.org/2001/XMLSchema#dateTime");
 
