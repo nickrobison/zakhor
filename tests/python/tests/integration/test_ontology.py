@@ -20,61 +20,32 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 
 import pytest
 from mcp import ClientSession
-from mcp.types import CallToolResult, TextContent
-from SPARQLWrapper import JSON, SPARQLWrapper
+from SPARQLWrapper import SPARQLWrapper
+
+from mcp_helpers import (
+    DCTERMS,
+    NIE,
+    RDF,
+    RDFS,
+    SKOS,
+    ZAKHOR,
+    get_text,
+    parse_json,
+    record_decision,
+    sparql_bindings,
+    sparql_endpoint_xfail,
+    store_observation,
+    traverse_triples,
+)
 
 logger = logging.getLogger(__name__)
-
-# ---------------------------------------------------------------------------
-# Ontology namespace URIs
-# ---------------------------------------------------------------------------
-
-# Tracker resolves nie: prefix to its own NIE namespace at store time.
-# Use the tracker-resolved URIs for SPARQL/predicate matching.
-NIE = "http://tracker.api.gnome.org/ontology/v3/nie#"
-RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-RDFS = "http://www.w3.org/2000/01/rdf-schema#"
-DCTERMS = "http://purl.org/dc/terms/"
-SKOS = "http://www.w3.org/2004/02/skos/core#"
-PROV = "http://www.w3.org/ns/prov#"
-ZAKHOR = "http://zakhor/ns/"
-NRL = "http://tracker.api.gnome.org/ontology/v3/nrl#"
 
 OBSERVATION_TEXT = "Phase predicate ontology test observation."
 ENTITY_URI = "http://example.org/ontology-entity"
 ENTITY_LABEL = "OntologyTestEntity"
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _get_text(result: CallToolResult) -> str:
-    """Extract text content from a tool call result."""
-    for content in result.content:
-        if isinstance(content, TextContent):
-            return content.text
-    msg = f"No TextContent found in result: {result}"
-    raise AssertionError(msg)
-
-
-def _parse_json(text: str) -> dict:
-    """Parse JSON from tool result text."""
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        for line in text.split("\n"):
-            line = line.strip()
-            if line.startswith("{"):
-                try:
-                    return json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-    raise ValueError(f"Cannot parse JSON from: {text[:200]}")
 
 
 # ===================================================================
@@ -87,24 +58,15 @@ async def test_observation_stored_as_nie_information_element(
     mcp_session: ClientSession,
 ) -> None:
     """Verify observation has rdf:type nie:InformationElement."""
-    result = await mcp_session.call_tool(
-        "store_observation",
-        {
-            "text": OBSERVATION_TEXT,
-            "entities": [{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
-            "relations": [],
-        },
+    data = await store_observation(
+        mcp_session,
+        OBSERVATION_TEXT,
+        entities=[{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
     )
-    data = _parse_json(_get_text(result))
     obs_uri = data["observation_uri"]
     assert obs_uri.startswith("urn:uuid:"), f"Expected urn:uuid URI, got: {obs_uri}"
 
-    traverse_result = await mcp_session.call_tool(
-        "traverse_graph",
-        {"start_id": obs_uri, "depth": 1, "edge_types": []},
-    )
-    traverse_data = _parse_json(_get_text(traverse_result))
-    triples = traverse_data["triples"]
+    triples = await traverse_triples(mcp_session, obs_uri)
 
     # The rdf:type predicate stores the class in the object field
     type_objects = [t["object"] for t in triples if t["predicate"] == f"{RDF}type"]
@@ -121,35 +83,28 @@ async def test_observation_stored_as_nie_information_element(
 @pytest.mark.asyncio
 async def test_entity_has_rdfs_label(mcp_session: ClientSession) -> None:
     """Verify entity has rdfs:label predicate."""
-    await mcp_session.call_tool(
-        "store_observation",
-        {
-            "text": "Entity label test",
-            "entities": [{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
-            "relations": [],
-        },
+    await store_observation(
+        mcp_session,
+        "Entity label test",
+        entities=[{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
     )
 
     query_result = await mcp_session.call_tool(
         "query_entities",
         {"pattern": ENTITY_LABEL, "limit": 10},
     )
-    query_data = _parse_json(_get_text(query_result))
+    query_data = parse_json(get_text(query_result))
     assert query_data["count"] >= 1, f"Expected entity match, got: {query_data}"
 
     # Also check rdfs:label directly via traverse
-    traverse_result = await mcp_session.call_tool(
-        "traverse_graph",
-        {"start_id": ENTITY_URI, "depth": 1, "edge_types": []},
-    )
-    traverse_data = _parse_json(_get_text(traverse_result))
+    triples = await traverse_triples(mcp_session, ENTITY_URI)
     label_triples = [
         t
-        for t in traverse_data["triples"]
+        for t in triples
         if t["predicate"] == f"{RDFS}label" and t["subject"] == ENTITY_URI
     ]
     assert len(label_triples) >= 1, (
-        f"Expected rdfs:label for entity, got triples: {traverse_data['triples']}"
+        f"Expected rdfs:label for entity, got triples: {triples}"
     )
     assert any(ENTITY_LABEL in t["object"] for t in label_triples), (
         f"Expected label '{ENTITY_LABEL}' in label triples, got: {label_triples}"
@@ -165,28 +120,15 @@ async def test_entity_has_rdfs_label(mcp_session: ClientSession) -> None:
 async def test_observation_has_text_content(mcp_session: ClientSession) -> None:
     """Verify observation has nie:plainTextContent (memory:text) with stored text."""
     test_text = "Unique text for memory:text predicate verification"
-    result = await mcp_session.call_tool(
-        "store_observation",
-        {
-            "text": test_text,
-            "entities": [],
-            "relations": [],
-        },
-    )
-    data = _parse_json(_get_text(result))
+    data = await store_observation(mcp_session, test_text)
     obs_uri = data["observation_uri"]
 
-    traverse_result = await mcp_session.call_tool(
-        "traverse_graph",
-        {"start_id": obs_uri, "depth": 1, "edge_types": []},
-    )
-    traverse_data = _parse_json(_get_text(traverse_result))
-    triples = traverse_data["triples"]
+    triples = await traverse_triples(mcp_session, obs_uri)
 
     # Check nie:plainTextContent triple
     content_triples = [t for t in triples if t["predicate"] == f"{NIE}plainTextContent"]
     assert len(content_triples) >= 1, (
-        f"Expected nie:plainTextContent triple, got: {traverse_data['triples']}"
+        f"Expected nie:plainTextContent triple, got: {triples}"
     )
     assert any(test_text in t["object"] for t in content_triples), (
         f"Expected text '{test_text}' in content triples, got: {content_triples}"
@@ -206,23 +148,11 @@ async def test_dcterms_created_predicate(mcp_session: ClientSession) -> None:
     This test documents the current behavior: when the predicate is added,
     this test should be updated to assert its presence.
     """
-    result = await mcp_session.call_tool(
-        "store_observation",
-        {
-            "text": "Test dcterms:created predicate",
-            "entities": [],
-            "relations": [],
-        },
-    )
-    data = _parse_json(_get_text(result))
+    data = await store_observation(mcp_session, "Test dcterms:created predicate")
     obs_uri = data["observation_uri"]
 
-    traverse_result = await mcp_session.call_tool(
-        "traverse_graph",
-        {"start_id": obs_uri, "depth": 1, "edge_types": []},
-    )
-    traverse_data = _parse_json(_get_text(traverse_result))
-    predicates = {t["predicate"] for t in traverse_data["triples"]}
+    triples = await traverse_triples(mcp_session, obs_uri)
+    predicates = {t["predicate"] for t in triples}
 
     # dcterms:created may or may not be set depending on implementation
     # This test documents the current state — once implemented, change to
@@ -247,21 +177,14 @@ async def test_skos_pref_label_on_entity(mcp_session: ClientSession) -> None:
     This test documents current behavior — once skos:prefLabel is also set,
     update to assert its presence.
     """
-    await mcp_session.call_tool(
-        "store_observation",
-        {
-            "text": "Test skos:prefLabel",
-            "entities": [{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
-            "relations": [],
-        },
+    await store_observation(
+        mcp_session,
+        "Test skos:prefLabel",
+        entities=[{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
     )
 
-    traverse_result = await mcp_session.call_tool(
-        "traverse_graph",
-        {"start_id": ENTITY_URI, "depth": 1, "edge_types": []},
-    )
-    traverse_data = _parse_json(_get_text(traverse_result))
-    predicates = {t["predicate"] for t in traverse_data["triples"]}
+    triples = await traverse_triples(mcp_session, ENTITY_URI)
+    predicates = {t["predicate"] for t in triples}
 
     # rdfs:label is always set
     assert f"{RDFS}label" in predicates, (
@@ -292,9 +215,8 @@ async def test_prov_was_derived_from(mcp_session: ClientSession) -> None:
     """
     from mcp.shared.exceptions import McpError
 
-    entity_uri = "http://example.org/derived-source"
     try:
-        result = await mcp_session.call_tool(
+        await mcp_session.call_tool(
             "admin_inject_tool_call",
             {
                 "tool_name": "test_relation",
@@ -320,9 +242,8 @@ async def test_prov_was_influenced_by(mcp_session: ClientSession) -> None:
     """
     from mcp.shared.exceptions import McpError
 
-    entity_uri = "http://example.org/influenced-entity"
     try:
-        result = await mcp_session.call_tool(
+        await mcp_session.call_tool(
             "admin_inject_tool_call",
             {
                 "tool_name": "test_relation",
@@ -346,28 +267,20 @@ async def test_prov_was_influenced_by(mcp_session: ClientSession) -> None:
 @pytest.mark.asyncio
 async def test_decision_has_status_predicate(mcp_session: ClientSession) -> None:
     """Verify decision has zakhor:decisionStatus = 'proposed'."""
-    result = await mcp_session.call_tool(
-        "record_decision",
-        {
-            "context": "Ontology status test context",
-            "decision": "Status test decision",
-            "alternatives": ["Alt A", "Alt B"],
-            "rationale": "Testing decision status predicate",
-        },
+    data = await record_decision(
+        mcp_session,
+        context="Ontology status test context",
+        decision="Status test decision",
+        alternatives=["Alt A", "Alt B"],
+        rationale="Testing decision status predicate",
     )
-    data = _parse_json(_get_text(result))
     decision_uri = data["decision_uri"]
     assert decision_uri.startswith("urn:uuid:"), (
         f"Expected urn:uuid URI, got: {decision_uri}"
     )
 
     # Traverse to verify status predicate
-    traverse_result = await mcp_session.call_tool(
-        "traverse_graph",
-        {"start_id": decision_uri, "depth": 2, "edge_types": []},
-    )
-    traverse_data = _parse_json(_get_text(traverse_result))
-    triples = traverse_data["triples"]
+    triples = await traverse_triples(mcp_session, decision_uri, depth=2)
 
     # Check zakhor:decisionStatus exists
     status_triples = [
@@ -388,15 +301,7 @@ async def test_decision_has_status_predicate(mcp_session: ClientSession) -> None
 # ===================================================================
 
 
-
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="cannot pass as designed — zakhor's embedded Tracker DB is not visible "
-    "to an external HTTP SPARQL endpoint and tinysparql's HTTP endpoint is "
-    "read-only (see #103)",
-)
+@sparql_endpoint_xfail
 @pytest.mark.asyncio
 async def test_sparql_observation_text_predicate(
     mcp_session: ClientSession,
@@ -404,15 +309,11 @@ async def test_sparql_observation_text_predicate(
 ) -> None:
     """SPARQL: verify nie:plainTextContent on stored observation."""
     test_text = "SPARQL ontology predicate verification text"
-    result = await mcp_session.call_tool(
-        "store_observation",
-        {
-            "text": test_text,
-            "entities": [{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
-            "relations": [],
-        },
+    data = await store_observation(
+        mcp_session,
+        test_text,
+        entities=[{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
     )
-    data = _parse_json(_get_text(result))
     obs_uri = data["observation_uri"]
 
     query = f"""
@@ -421,11 +322,7 @@ async def test_sparql_observation_text_predicate(
         <{obs_uri}> nie:plainTextContent ?text .
     }}
     """
-    sparql_client.setQuery(query)
-    sparql_client.setReturnFormat(JSON)
-
-    raw = sparql_client.query().convert()
-    bindings = raw.get("results", {}).get("bindings", [])
+    bindings = sparql_bindings(sparql_client, query)
     assert len(bindings) >= 1, (
         f"No SPARQL results for nie:plainTextContent on {obs_uri}"
     )
@@ -435,28 +332,20 @@ async def test_sparql_observation_text_predicate(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="cannot pass as designed — zakhor's embedded Tracker DB is not visible "
-    "to an external HTTP SPARQL endpoint and tinysparql's HTTP endpoint is "
-    "read-only (see #103)",
-)
+@sparql_endpoint_xfail
 @pytest.mark.asyncio
 async def test_sparql_decision_status_predicate(
     mcp_session: ClientSession,
     sparql_client: SPARQLWrapper,
 ) -> None:
     """SPARQL: verify zakhor:decisionStatus on recorded decision."""
-    result = await mcp_session.call_tool(
-        "record_decision",
-        {
-            "context": "SPARQL status test",
-            "decision": "SPARQL verified decision",
-            "alternatives": ["X", "Y"],
-            "rationale": "SPARQL verification",
-        },
+    data = await record_decision(
+        mcp_session,
+        context="SPARQL status test",
+        decision="SPARQL verified decision",
+        alternatives=["X", "Y"],
+        rationale="SPARQL verification",
     )
-    data = _parse_json(_get_text(result))
     decision_uri = data["decision_uri"]
 
     query = f"""
@@ -465,37 +354,23 @@ async def test_sparql_decision_status_predicate(
         <{decision_uri}> zakhor:decisionStatus ?status .
     }}
     """
-    sparql_client.setQuery(query)
-    sparql_client.setReturnFormat(JSON)
-
-    raw = sparql_client.query().convert()
-    bindings = raw.get("results", {}).get("bindings", [])
-    assert len(bindings) >= 1, (
-        f"No SPARQL results for decisionStatus on {decision_uri}"
-    )
+    bindings = sparql_bindings(sparql_client, query)
+    assert len(bindings) >= 1, f"No SPARQL results for decisionStatus on {decision_uri}"
     status_val = bindings[0].get("status", {}).get("value", "")
     assert "proposed" in status_val, f"Expected 'proposed' status, got: '{status_val}'"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="cannot pass as designed — zakhor's embedded Tracker DB is not visible "
-    "to an external HTTP SPARQL endpoint and tinysparql's HTTP endpoint is "
-    "read-only (see #103)",
-)
+@sparql_endpoint_xfail
 @pytest.mark.asyncio
 async def test_sparql_entity_type_predicate(
     mcp_session: ClientSession,
     sparql_client: SPARQLWrapper,
 ) -> None:
     """SPARQL: verify entity has rdf:type zakhor:Entity."""
-    await mcp_session.call_tool(
-        "store_observation",
-        {
-            "text": "SPARQL entity type test",
-            "entities": [{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
-            "relations": [],
-        },
+    await store_observation(
+        mcp_session,
+        "SPARQL entity type test",
+        entities=[{"uri": ENTITY_URI, "label": ENTITY_LABEL}],
     )
 
     query = f"""
@@ -505,9 +380,8 @@ async def test_sparql_entity_type_predicate(
         <{ENTITY_URI}> rdf:type zakhor:Entity .
     }}
     """
+    # ASK queries return a boolean, not bindings — use the endpoint directly.
     sparql_client.setQuery(query)
-    sparql_client.setReturnFormat(JSON)
-
     raw = sparql_client.query().convert()
     assert raw.get("boolean") is True, (
         f"SPARQL ASK failed: entity {ENTITY_URI} should be type zakhor:Entity"
