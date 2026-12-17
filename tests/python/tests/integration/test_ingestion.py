@@ -585,8 +585,8 @@ async def test_record_decision_returns_uri_and_properties(
 
 
 @pytest.mark.asyncio
-async def test_decision_has_active_status(mcp_session: ClientSession) -> None:
-    """Stage 4: decision has zakhor:decisionStatus = 'active'."""
+async def test_decision_has_proposed_status(mcp_session: ClientSession) -> None:
+    """Stage 4: decision has zakhor:decisionStatus = 'proposed'."""
     result = await mcp_session.call_tool(
         "record_decision",
         {
@@ -612,8 +612,8 @@ async def test_decision_has_active_status(mcp_session: ClientSession) -> None:
         if t["subject"] == decision_uri and t["predicate"] == f"{ZAKHOR}decisionStatus"
     ]
     assert len(status_triples) >= 1, f"Expected zakhor:decisionStatus, got: {triples}"
-    assert any("active" in t["object"] for t in status_triples), (
-        f"Expected status = 'active', got: {status_triples}"
+    assert any("proposed" in t["object"] for t in status_triples), (
+        f"Expected status = 'proposed', got: {status_triples}"
     )
 
 
@@ -824,7 +824,7 @@ async def test_sparql_decision_status(
     mcp_session: ClientSession,
     sparql_client: SPARQLWrapper,
 ) -> None:
-    """SPARQL: verify decision has zakhor:decisionStatus = 'active'."""
+    """SPARQL: verify decision has zakhor:decisionStatus = 'proposed'."""
     result = await mcp_session.call_tool(
         "record_decision",
         {
@@ -852,7 +852,7 @@ async def test_sparql_decision_status(
         f"No SPARQL results for decisionStatus on {decision_uri}"
     )
     status_val = bindings[0].get("status", {}).get("value", "")
-    assert "active" in status_val, f"Expected 'active' status, got: '{status_val}'"
+    assert "proposed" in status_val, f"Expected 'proposed' status, got: '{status_val}'"
 
 
 @pytest.mark.xfail(

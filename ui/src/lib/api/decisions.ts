@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getJson } from "./client";
 
-export type DecisionStatus = "active" | "superseded";
+export type DecisionStatus = "proposed" | "accepted" | "rejected" | "superseded";
 export type DecisionSort = "created" | "modified";
 
 export const decisionSummarySchema = z.object({

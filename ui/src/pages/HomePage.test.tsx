@@ -19,7 +19,7 @@ vi.mock("@/lib/api/admin", () => ({
 
 vi.mock("@/lib/api/decisions", () => ({
   listDecisions: vi.fn().mockResolvedValue({
-    decisions: [{ id: "decision-1", title: "Use React Flow", status: "active", modified: "2026-06-19T00:00:00Z" }],
+    decisions: [{ id: "decision-1", title: "Use React Flow", status: "proposed", modified: "2026-06-19T00:00:00Z" }],
     count: 1,
     total: 12,
   }),

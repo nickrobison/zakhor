@@ -10,7 +10,7 @@ correct ontology predicates as defined in the Zakhor vocabulary:
   1.5  skos:prefLabel          — preferred label on entities
   1.6  prov:wasDerivedFrom     — decision derivation provenance
   1.7  prov:wasInfluencedBy    — influence provenance
-  1.8  zakhor:decisionStatus   — decision active/superseded status
+  1.8  zakhor:decisionStatus   — decision status (proposed/accepted/rejected/superseded)
 
 Tests use traverse_graph (MCP) for primary verification and sparql_client
 for direct SPARQL confirmation when a Tracker endpoint is available.
@@ -339,13 +339,13 @@ async def test_prov_was_influenced_by(mcp_session: ClientSession) -> None:
 
 
 # ===================================================================
-# 1.8  zakhor:decisionStatus  — decision active/superseded status
+# 1.8  zakhor:decisionStatus  — decision status (proposed/accepted/rejected/superseded)
 # ===================================================================
 
 
 @pytest.mark.asyncio
 async def test_decision_has_status_predicate(mcp_session: ClientSession) -> None:
-    """Verify decision has zakhor:decisionStatus = 'active'."""
+    """Verify decision has zakhor:decisionStatus = 'proposed'."""
     result = await mcp_session.call_tool(
         "record_decision",
         {
@@ -378,8 +378,8 @@ async def test_decision_has_status_predicate(mcp_session: ClientSession) -> None
     assert len(status_triples) >= 1, (
         f"Expected zakhor:decisionStatus predicate, got triples: {triples}"
     )
-    assert any("active" in t["object"] for t in status_triples), (
-        f"Expected decisionStatus = 'active', got: {status_triples}"
+    assert any("proposed" in t["object"] for t in status_triples), (
+        f"Expected decisionStatus = 'proposed', got: {status_triples}"
     )
 
 
@@ -474,7 +474,7 @@ async def test_sparql_decision_status_predicate(
         f"No SPARQL results for decisionStatus on {decision_uri}"
     )
     status_val = bindings[0].get("status", {}).get("value", "")
-    assert "active" in status_val, f"Expected 'active' status, got: '{status_val}'"
+    assert "proposed" in status_val, f"Expected 'proposed' status, got: '{status_val}'"
 
 
 @pytest.mark.xfail(

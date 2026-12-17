@@ -167,6 +167,12 @@ pub const PROPERTIES: &[PropertyDef] = &[
         range: XSD_STRING_IRI,
     },
     PropertyDef {
+        name: "decisionNumber",
+        label: "decisionNumber",
+        domain: ZAKHOR_DECISION_IRI,
+        range: XSD_INTEGER_IRI,
+    },
+    PropertyDef {
         name: "conflictsWith",
         label: "conflictsWith",
         domain: ZAKHOR_DECISION_IRI,
@@ -195,6 +201,12 @@ pub const PROPERTIES: &[PropertyDef] = &[
         label: "belongsToRepository",
         domain: ZAKHOR_INSTANCE_CLASS,
         range: ZAKHOR_REPOSITORY_IRI,
+    },
+    PropertyDef {
+        name: "repositoryNextDecisionNumber",
+        label: "repositoryNextDecisionNumber",
+        domain: ZAKHOR_REPOSITORY_IRI,
+        range: XSD_INTEGER_IRI,
     },
     PropertyDef {
         name: "evidenceFor",

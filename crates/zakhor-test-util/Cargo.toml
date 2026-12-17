@@ -1,0 +1,9 @@
+[package]
+name = "zakhor-test-util"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tracker-rs = { workspace = true }
+zakhor-storage = { workspace = true }
+zakhor-common = { workspace = true }

@@ -11,6 +11,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tracker::SparqlConnection;
 use tracker::prelude::{SparqlConnectionExtManual, SparqlCursorExtManual};
+use zakhor_common::vocab;
 use zakhor_storage::sparql::Prefix;
 
 /// Configuration for periodic background tasks.
@@ -121,6 +122,9 @@ pub struct CleanupOutcome {
 /// How many missing tombstones one cleanup pass may write.
 const CLEANUP_BATCH_LIMIT: u32 = 100;
 
+/// How many legacy `active` decisions one migration pass may rewrite.
+const LEGACY_MIGRATION_BATCH_LIMIT: u32 = 100;
+
 /// A decision counts as stale once it has been superseded for this long.
 const STALENESS_WINDOW_DAYS: i64 = 30;
 
@@ -206,6 +210,65 @@ SELECT ?decision WHERE {{
     }
 
     Ok(outcome)
+}
+
+/// One-time migration: legacy `active` status -> `accepted`.
+///
+/// Existing stores predate the proposed/accepted/rejected lifecycle. This
+/// pass rewrites every decision still carrying `active`, in bounded
+/// batches (like [`cleanup_stale_data`]); the drain loop in
+/// [`migrate_legacy_decision_status`] repeats until a pass finds none.
+/// After the migration, `active` is rejected by validators (the
+/// honest-status contract from #96).
+pub fn migrate_legacy_decision_status(conn: &SparqlConnection) -> Result<u64, String> {
+    let mut total = 0u64;
+    loop {
+        let migrated = migrate_legacy_decision_batch(conn)?;
+        total += migrated;
+        if migrated < LEGACY_MIGRATION_BATCH_LIMIT as u64 {
+            break;
+        }
+    }
+    Ok(total)
+}
+
+/// One bounded pass of the legacy `active` -> `accepted` migration.
+fn migrate_legacy_decision_batch(conn: &SparqlConnection) -> Result<u64, String> {
+    let legacy = format!(
+        r#"PREFIX zakhor: <{ns}>
+SELECT ?decision WHERE {{
+  ?decision rdf:type zakhor:Decision .
+  ?decision zakhor:decisionStatus "active" .
+}}
+LIMIT {limit}"#,
+        ns = Prefix::ZAKHOR,
+        limit = LEGACY_MIGRATION_BATCH_LIMIT,
+    );
+    let cursor = conn
+        .query(&legacy, None::<&Cancellable>)
+        .map_err(|e| format!("Legacy status query failed: {e}"))?;
+    let mut migrated = 0u64;
+    while cursor
+        .next(None::<&Cancellable>)
+        .map_err(|e| format!("Legacy status cursor error: {e}"))?
+    {
+        let uri = cursor
+            .string(0)
+            .map(|s| s.to_string())
+            .ok_or("legacy status query returned a NULL decision URI")?;
+        let status_iri = vocab::decision_status_iri().as_str();
+        let update = format!(
+            "PREFIX zakhor: <{ns}> DELETE {{ <{uri}> <{status_iri}> ?old_status . }} INSERT {{ <{uri}> <{status_iri}> \"{status}\" . }} WHERE {{ <{uri}> <{status_iri}> ?old_status . }}",
+            ns = Prefix::ZAKHOR,
+            uri = uri,
+            status_iri = status_iri,
+            status = vocab::decision_status::ACCEPTED,
+        );
+        conn.update(&update, None::<&Cancellable>)
+            .map_err(|e| format!("Failed to migrate {uri}: {e}"))?;
+        migrated += 1;
+    }
+    Ok(migrated)
 }
 
 #[cfg(test)]
