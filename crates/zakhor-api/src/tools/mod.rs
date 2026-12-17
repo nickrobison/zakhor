@@ -11,10 +11,12 @@ mod traverse_graph;
 
 use rmcp::handler::server::router::tool::ToolRouter;
 use std::collections::HashMap;
+use std::time::Instant;
+use tracing::info_span;
 use zakhor_search::{IndexSyncManager, ScoredDoc};
 use zakhor_storage::sparql::{escape_literal, format_iri, prefix_declarations};
 
-use crate::handler::MemoryHandler;
+use crate::handler::{MemoryHandler, args_hash};
 
 pub(crate) fn tool_router() -> ToolRouter<MemoryHandler> {
     MemoryHandler::tool_router_store_observation()
@@ -27,6 +29,51 @@ pub(crate) fn tool_router() -> ToolRouter<MemoryHandler> {
         + MemoryHandler::tool_router_project_tools()
         + MemoryHandler::tool_router_repository_tools()
         + MemoryHandler::tool_router_admin()
+}
+
+/// Shared body for the MCP rebuild-index tools.
+///
+/// `admin_rebuild_indexes` and `rebuild_indexes` differ only in their
+/// advertised description and span `tool` field; the blocking rebuild and
+/// timing/result recording are identical.
+pub(crate) async fn run_rebuild_indexes_tool<T: serde::Serialize>(
+    handler: &MemoryHandler,
+    tool: &'static str,
+    args: &T,
+) -> Result<String, String> {
+    let span = info_span!(
+        "mcp_tool",
+        tool = tool,
+        correlation_id = crate::new_correlation_id().to_string(),
+        args_hash = %args_hash(args),
+        duration_ms = tracing::field::Empty,
+        result = tracing::field::Empty,
+    );
+    let start = Instant::now();
+
+    let propagate_span = span.clone();
+    let this = handler.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = propagate_span.enter();
+        crate::service::run(|| {
+            let mgr = this.sync_mgr.as_ref().ok_or_else(|| {
+                crate::service::ServiceError::internal(
+                    "No sync manager available (indexes disabled)",
+                )
+            })?;
+            crate::service::rebuild::rebuild(mgr, &this.conn)
+        })
+    })
+        .await
+        .map_err(|e| format!("Task join error: {e}"))?;
+
+    let result: Result<String, String> =
+        result.map(|_| "Indexes rebuilt successfully".to_string());
+
+    let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
+    span.record("result", if result.is_ok() { "success" } else { "error" });
+    span.record("duration_ms", duration_ms);
+    result
 }
 
 /// RRF k=60 fusion: run lexical + semantic search, fuse by reciprocal rank

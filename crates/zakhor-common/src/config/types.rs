@@ -125,12 +125,6 @@ fn split_csv(value: &str) -> Vec<String> {
 pub struct HttpConfig {
     pub host: String,
     pub port: u16,
-    /// Bearer token protecting `/api/v1` routes (except `/health`).
-    ///
-    /// When unset, the HTTP API is unauthenticated — appropriate for the
-    /// local-first default bind address (`127.0.0.1`).
-    #[serde(default)]
-    pub auth_token: Option<String>,
     /// Origins allowed to make cross-origin requests to the HTTP API.
     ///
     /// Default is empty: browsers on other origins get no CORS grant at all
@@ -260,32 +254,6 @@ impl Config {
             });
         }
 
-        if self.http.auth_token.as_deref().map(str::trim) == Some("") {
-            return Err(ConfigError::Invalid {
-                key: "http.auth_token".to_string(),
-                value: self.http.auth_token.clone().unwrap_or_default(),
-                message: "http.auth_token must not be empty; unset it to disable authentication"
-                    .to_string(),
-            });
-        }
-
-        // Refuse to expose an unauthenticated API beyond the loopback
-        // interface: with no bearer token every `/api/v1` route (including
-        // the admin index rebuild) is reachable by anyone who can reach the
-        // bind address.
-        if self.http.auth_token.is_none() && !is_loopback_host(&self.http.host) {
-            return Err(ConfigError::Invalid {
-                key: "http.host".to_string(),
-                value: self.http.host.clone(),
-                message: format!(
-                    "http.host binds a non-loopback address without authentication. Set \
-                     http.auth_token (e.g. ZAKHOR_HTTP_AUTH_TOKEN) or bind a loopback \
-                     address (got '{}')",
-                    self.http.host
-                ),
-            });
-        }
-
         for (index, origin) in self.http.allowed_origins.iter().enumerate() {
             let trimmed = origin.trim();
             if trimmed.is_empty()
@@ -324,19 +292,6 @@ impl Config {
 
         Ok(())
     }
-}
-
-/// Whether `host` refers to the loopback interface.
-///
-/// Bare IP addresses are checked directly; `localhost` is loopback; any other
-/// hostname is treated as non-loopback (it may resolve differently elsewhere).
-fn is_loopback_host(host: &str) -> bool {
-    if host.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    host.parse::<std::net::IpAddr>()
-        .map(|ip| ip.is_loopback())
-        .unwrap_or(false)
 }
 
 /// Configuration for downloaded ML model caches (FastEmbed + GLiNER share one directory).

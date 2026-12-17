@@ -139,7 +139,6 @@ path = "/from/toml"
 [http]
 host = "10.0.0.1"
 port = 4242
-auth_token = "legacy-override-secret"
 "#,
     )
     .expect("write toml");
@@ -150,10 +149,6 @@ auth_token = "legacy-override-secret"
         assert_eq!(config.database.path, PathBuf::from("/from/toml"));
         assert_eq!(config.http.host, "10.0.0.1");
         assert_eq!(config.http.port, 4242);
-        assert_eq!(
-            config.http.auth_token.as_deref(),
-            Some("legacy-override-secret")
-        );
         assert_eq!(config.llm.model, "llama3");
         assert_eq!(config.background.worker_count, 2);
         Ok(())
@@ -507,16 +502,14 @@ port = 0
 }
 
 #[test]
-fn test_http_auth_token_and_origins_from_env() {
+fn test_http_allowed_origins_from_env() {
     figment::Jail::expect_with(|jail| {
         jail.clear_env();
-        jail.set_env("ZAKHOR_HTTP_AUTH_TOKEN", "secret-token");
         jail.set_env(
             "ZAKHOR_HTTP_ALLOWED_ORIGINS",
             "http://localhost:5173, http://localhost:4173",
         );
         let config = Config::load_env_only().expect("config should load");
-        assert_eq!(config.http.auth_token.as_deref(), Some("secret-token"));
         assert_eq!(
             config.http.allowed_origins,
             vec![
@@ -556,19 +549,6 @@ allowed_origins = ["http://localhost:5173"]
 }
 
 #[test]
-fn test_validate_rejects_unauthenticated_non_loopback_bind() {
-    let mut config = Config::default();
-    config.http.host = "0.0.0.0".to_string();
-    let err = config
-        .validate()
-        .expect_err("non-loopback bind without auth_token must be rejected");
-    assert!(err.to_string().contains("http.auth_token"));
-
-    config.http.auth_token = Some("secret".to_string());
-    config.validate().expect("token present, bind is fine");
-}
-
-#[test]
 fn test_validate_rejects_invalid_origins() {
     let mut config = Config::default();
     config.http.allowed_origins = vec!["*".to_string()];
@@ -579,14 +559,4 @@ fn test_validate_rejects_invalid_origins() {
 
     config.http.allowed_origins = vec!["http://localhost:5173".to_string()];
     config.validate().expect("absolute origins are accepted");
-}
-
-#[test]
-fn test_validate_rejects_empty_auth_token() {
-    let mut config = Config::default();
-    config.http.auth_token = Some("   ".to_string());
-    let err = config
-        .validate()
-        .expect_err("empty auth_token must be rejected");
-    assert!(err.to_string().contains("http.auth_token"));
 }

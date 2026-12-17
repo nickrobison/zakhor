@@ -90,7 +90,7 @@ pub async fn admin_status(State(state): State<ApiState>) -> ApiResult<Json<Admin
 
     // Reading index health is synchronous (index metadata access); run it on
     // the blocking pool.
-    let result = tokio::task::spawn_blocking(move || -> ApiResult<Json<AdminStatusResponse>> {
+    tokio::task::spawn_blocking(move || -> ApiResult<Json<AdminStatusResponse>> {
         let rebuild_in_progress = sync_arc.is_rebuild_in_progress();
         let lexical_docs = sync_arc
             .lexical
@@ -110,8 +110,7 @@ pub async fn admin_status(State(state): State<ApiState>) -> ApiResult<Json<Admin
         }))
     })
     .await
-    .map_err(|e| ApiError::internal(format!("Admin status task failed: {e}")))?;
-    result
+    .map_err(|e| ApiError::internal(format!("Admin status task failed: {e}")))?
 }
 
 #[cfg(test)]

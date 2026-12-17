@@ -13,8 +13,6 @@ pub struct ErrorBody {
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
-    /// Missing or invalid credentials on an authenticated route.
-    Unauthorized(String),
     NotFound(String),
     Conflict(String),
     /// A backing store (Tracker, index) could not be reached; results would
@@ -26,10 +24,6 @@ pub enum ApiError {
 impl ApiError {
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::BadRequest(message.into())
-    }
-
-    pub fn unauthorized(message: impl Into<String>) -> Self {
-        Self::Unauthorized(message.into())
     }
 
     pub fn unavailable(message: impl Into<String>) -> Self {
@@ -53,7 +47,6 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             ApiError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            ApiError::Unauthorized(message) => (StatusCode::UNAUTHORIZED, message),
             ApiError::NotFound(message) => (StatusCode::NOT_FOUND, message),
             ApiError::Conflict(message) => (StatusCode::CONFLICT, message),
             ApiError::Unavailable(message) => (StatusCode::SERVICE_UNAVAILABLE, message),

@@ -5289,7 +5289,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "gio",
- "http-body-util",
  "oxiri",
  "oxrdf",
  "rmcp",

@@ -9,10 +9,9 @@ mod search;
 
 use axum::{
     Json, Router,
-    extract::{Request, State},
+    extract::State,
     http::{Method, StatusCode, header},
-    middleware::{Next, from_fn_with_state},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     routing::{get, post},
 };
 use serde::Serialize;
@@ -24,7 +23,7 @@ use zakhor_common::config::HttpConfig;
 use zakhor_model::pipeline::{EntityRef as IngEntityRef, Relation, StoreObservationArgs};
 use zakhor_search::IndexSyncManager;
 
-use crate::api::error::{ApiError, ErrorBody};
+use crate::api::error::ErrorBody;
 use crate::server::{
     EntityResult, QueryEntitiesArgs, QueryEntitiesResponse, RebuildIndexesArgs, RecordDecisionArgs,
     RecordDecisionResponse, SearchHybridArgs, SearchHybridResponse, SearchResult,
@@ -140,63 +139,11 @@ pub fn router(state: ApiState, http: HttpConfig) -> Router {
         .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
         .allow_headers([header::CONTENT_TYPE]);
 
-    // Bearer-token gate for the API surface when a token is configured. The
-    // health endpoint stays open so process managers can probe readiness.
-    // `route_layer` only wraps routes, keeping the merge with the Swagger UI
-    // router intact.
-    let auth = match http.auth_token.clone() {
-        Some(token) => Some(from_fn_with_state(token, require_bearer)),
-        None => None,
-    };
-
-    let router = Router::new()
+    Router::new()
         .nest("/api/v1", routes())
         .merge(SwaggerUi::new("/api/v1/docs").url("/api/v1/openapi.json", ApiDoc::openapi()))
         .with_state(state)
-        .layer(cors);
-
-    match auth {
-        Some(auth) => router.route_layer(auth),
-        None => router,
-    }
-}
-
-/// Bearer-token middleware: `/api/v1/health` stays open, every other
-/// `/api/v1` route requires `Authorization: Bearer <token>`.
-async fn require_bearer(
-    State(token): State<String>,
-    req: Request,
-    next: Next,
-) -> Result<Response, ApiError> {
-    if req.uri().path() == "/api/v1/health" {
-        return Ok(next.run(req).await);
-    }
-
-    let presented = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "));
-
-    match presented {
-        Some(presented) if constant_time_eq(presented, &token) => Ok(next.run(req).await),
-        _ => Err(ApiError::unauthorized(
-            "Missing or invalid bearer token; supply 'Authorization: Bearer <token>'",
-        )),
-    }
-}
-
-/// Length-checked, short-circuit-free comparison so token checks do not leak
-/// timing.
-fn constant_time_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter()
-        .zip(b.iter())
-        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-        == 0
+        .layer(cors)
 }
 
 fn routes() -> Router<ApiState> {
@@ -300,22 +247,13 @@ mod tests {
         assert!(value["components"]["schemas"]["StoreObservationArgs"].is_object());
     }
 
-    #[test]
-    fn constant_time_eq_matches_and_mismatches() {
-        assert!(constant_time_eq("secret", "secret"));
-        assert!(!constant_time_eq("secret", "secreT"));
-        assert!(!constant_time_eq("secret", "secrets"));
-        assert!(!constant_time_eq("secret", ""));
-        assert!(constant_time_eq("", ""));
-    }
-
     /// Real Tracker DB in a temp dir; returns the router under test plus the
     /// db path (kept alive until the router is dropped by the caller).
-    fn test_router(auth_token: Option<&str>, allowed_origins: &[&str]) -> Router {
+    fn test_router(allowed_origins: &[&str]) -> Router {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let tag = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let path =
-            std::env::temp_dir().join(format!("zakhor-api-auth-{}-{}", std::process::id(), tag));
+            std::env::temp_dir().join(format!("zakhor-api-cors-{}-{}", std::process::id(), tag));
         let _ = std::fs::remove_dir_all(&path);
         let conn = zakhor_storage::tracker_db::init_db(
             path.to_str().expect("utf-8 temp path"),
@@ -324,7 +262,6 @@ mod tests {
         .expect("init test db");
 
         let http = HttpConfig {
-            auth_token: auth_token.map(str::to_string),
             allowed_origins: allowed_origins.iter().map(|o| o.to_string()).collect(),
             ..HttpConfig::default()
         };
@@ -347,65 +284,9 @@ mod tests {
         app.oneshot(request).await.expect("service ready")
     }
 
-    async fn status_of(app: Router, uri: &str, headers: &[(&str, &str)]) -> StatusCode {
-        send(app, "GET", uri, headers).await.status()
-    }
-
-    #[tokio::test]
-    async fn rejects_missing_and_wrong_bearer_tokens() {
-        for uri in ["/api/v1/decisions", "/api/v1/search?q=x"] {
-            let app = test_router(Some("secret"), &[]);
-            assert_eq!(status_of(app, uri, &[]).await, StatusCode::UNAUTHORIZED);
-
-            let app = test_router(Some("secret"), &[]);
-            assert_eq!(
-                status_of(app, uri, &[("authorization", "Bearer wrong")]).await,
-                StatusCode::UNAUTHORIZED
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn accepts_valid_bearer_token() {
-        let app = test_router(Some("secret"), &[]);
-        assert_eq!(
-            status_of(
-                app,
-                "/api/v1/decisions",
-                &[("authorization", "Bearer secret")]
-            )
-            .await,
-            StatusCode::OK
-        );
-    }
-
-    #[tokio::test]
-    async fn health_stays_open_but_other_routes_gate() {
-        let app = test_router(Some("secret"), &[]);
-        assert_eq!(
-            status_of(app.clone(), "/api/v1/health", &[]).await,
-            StatusCode::OK
-        );
-        assert_eq!(
-            status_of(app, "/api/v1/decisions", &[]).await,
-            StatusCode::UNAUTHORIZED
-        );
-    }
-
-    #[tokio::test]
-    async fn open_without_token_when_unconfigured() {
-        let app = test_router(None, &[]);
-        assert_eq!(
-            status_of(app, "/api/v1/decisions", &[]).await,
-            StatusCode::OK
-        );
-    }
-
     #[tokio::test]
     async fn cors_origin_gated_by_configured_list() {
-        use http_body_util::BodyExt;
-
-        let denied = test_router(None, &["http://localhost:5173"]);
+        let denied = test_router(&["http://localhost:5173"]);
         let response = send(
             denied,
             "GET",
@@ -420,7 +301,7 @@ mod tests {
                 .is_none()
         );
 
-        let granted = test_router(None, &["http://localhost:5173"]);
+        let granted = test_router(&["http://localhost:5173"]);
         let response = send(
             granted,
             "GET",
@@ -439,7 +320,7 @@ mod tests {
 
     #[tokio::test]
     async fn cors_denied_by_default() {
-        let app = test_router(None, &[]);
+        let app = test_router(&[]);
         let response = send(
             app,
             "GET",
