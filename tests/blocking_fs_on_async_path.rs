@@ -27,11 +27,8 @@ const FS_PATTERNS: &[&str] = &["std::fs::"];
 #[test]
 fn no_blocking_std_fs_calls_on_async_paths() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let violations = common::async_path_violations(
-        root,
-        &[root.join("crates"), root.join("src")],
-        FS_PATTERNS,
-    );
+    let violations =
+        common::async_path_violations(root, &[root.join("crates"), root.join("src")], FS_PATTERNS);
 
     assert!(
         violations.is_empty(),
@@ -71,7 +68,7 @@ fn detector_allows_sync_test_and_spawn_blocking_contexts() {
             "fn build() {\n    std::fs::write(\"a\", b\"b\")?;\n}\n",
             FS_PATTERNS,
         )
-            .is_empty()
+        .is_empty()
     );
 
     // Test module.

@@ -52,12 +52,12 @@ impl MemoryHandler {
                     &arguments,
                     &session_id,
                 )
-                    .map_err(crate::service::ServiceError::internal)?;
+                .map_err(crate::service::ServiceError::internal)?;
                 Ok::<_, crate::service::ServiceError>(Json(AdminInjectToolCallResponse { uri }))
             })
         })
-            .await
-            .unwrap_or_else(|e| Err(format!("Task join error: {e}")));
+        .await
+        .unwrap_or_else(|e| Err(format!("Task join error: {e}")));
 
         let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
         span.record("result", if result.is_ok() { "success" } else { "error" });

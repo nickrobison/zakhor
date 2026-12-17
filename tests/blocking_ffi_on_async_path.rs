@@ -42,11 +42,8 @@ const FFI_PATTERNS: &[&str] = &[
 #[test]
 fn no_blocking_ffi_calls_on_async_paths() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let violations = common::async_path_violations(
-        root,
-        &[root.join("crates/zakhor-api/src")],
-        FFI_PATTERNS,
-    );
+    let violations =
+        common::async_path_violations(root, &[root.join("crates/zakhor-api/src")], FFI_PATTERNS);
 
     assert!(
         violations.is_empty(),

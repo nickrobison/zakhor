@@ -64,11 +64,10 @@ pub(crate) async fn run_rebuild_indexes_tool<T: serde::Serialize>(
             crate::service::rebuild::rebuild(mgr, &this.conn)
         })
     })
-        .await
-        .map_err(|e| format!("Task join error: {e}"))?;
+    .await
+    .map_err(|e| format!("Task join error: {e}"))?;
 
-    let result: Result<String, String> =
-        result.map(|_| "Indexes rebuilt successfully".to_string());
+    let result: Result<String, String> = result.map(|_| "Indexes rebuilt successfully".to_string());
 
     let duration_ms = start.elapsed().as_secs_f64() * 1000.0;
     span.record("result", if result.is_ok() { "success" } else { "error" });
