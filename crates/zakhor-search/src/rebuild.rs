@@ -18,11 +18,34 @@ use tracker::prelude::SparqlCursorExtManual;
 use zakhor_common::error::{ZakhorError, ZakhorResult};
 use zakhor_common::vocab;
 
-/// A single indexable document: its stable id and the text to index for it.
+/// Which kind of memory a document is, carried on every index doc so search
+/// can return typed results instead of string-heuristic guesses (#116).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocKind {
+    Observation,
+    Decision,
+}
+
+impl DocKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DocKind::Observation => "observation",
+            DocKind::Decision => "decision",
+        }
+    }
+}
+
+/// A single indexable document: its stable id, its kind, and the text to index.
+///
+/// Decision documents additionally carry their repository link and
+/// per-repository number, which the UI uses to render real decision cards.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexableDoc {
     pub id: String,
     pub text: String,
+    pub kind: DocKind,
+    pub repository_uri: Option<String>,
+    pub number: Option<u32>,
 }
 
 const OBSERVATIONS_QUERY: &str = "\
@@ -37,6 +60,10 @@ const OBSERVATIONS_QUERY: &str = "\
 /// Decisions, one row per decision. The narrative fields are single-valued, so
 /// they project cleanly; alternatives are multi-valued and fetched separately.
 ///
+/// The repository link and decision number are optional bindings: decisions
+/// recorded without a repository carry neither. They are indexed on the doc so
+/// `search_hybrid` can return a real decision card without a second query.
+///
 /// Superseded decisions are excluded so a superseded decision disappears from
 /// search on rebuild. The `NOT EXISTS` sub-pattern must match *only* the
 /// superseded status: inverting the inner comparison instead drops every
@@ -45,11 +72,13 @@ fn decisions_query() -> String {
     format!(
         "\
     PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\
-    SELECT ?id ?context ?outcome ?rationale WHERE {{\n\
+    SELECT ?id ?context ?outcome ?rationale ?repository ?number WHERE {{\n\
         ?id rdf:type <{decision}> ;\n\
             <{context}> ?context ;\n\
             <{outcome}> ?outcome ;\n\
             <{rationale}> ?rationale .\n\
+        OPTIONAL {{ ?id <{repository}> ?repository . }}\n\
+        OPTIONAL {{ ?id <{number}> ?number . }}\n\
         FILTER NOT EXISTS {{\n\
             ?id <{status_iri}> ?status_value .\n\
             FILTER(STR(?status_value) = \"rejected\" || STR(?status_value) = \"superseded\")\n\
@@ -60,6 +89,8 @@ fn decisions_query() -> String {
         outcome = vocab::decision_outcome_iri(),
         rationale = vocab::decision_rationale_iri(),
         status_iri = vocab::decision_status_iri(),
+        repository = vocab::belongs_to_repository_iri(),
+        number = vocab::decision_number_iri(),
     )
 }
 
@@ -95,6 +126,9 @@ fn fetch_observations(conn: &SparqlConnection) -> ZakhorResult<Vec<IndexableDoc>
         docs.push(IndexableDoc {
             id: identifier.to_string(),
             text: text.to_string(),
+            kind: DocKind::Observation,
+            repository_uri: None,
+            number: None,
         });
     }
     Ok(docs)
@@ -133,6 +167,12 @@ fn fetch_decisions(conn: &SparqlConnection) -> ZakhorResult<Vec<IndexableDoc>> {
         let context = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
         let outcome = cursor.string(2).map(|s| s.to_string()).unwrap_or_default();
         let rationale = cursor.string(3).map(|s| s.to_string()).unwrap_or_default();
+        let repository_uri = cursor.string(4).map(|s| s.to_string());
+        let number = if cursor.is_bound(5) {
+            Some(cursor.integer(5).max(0) as u32)
+        } else {
+            None
+        };
         let alts = alternatives.get(&id).cloned().unwrap_or_default();
 
         let text = zakhor_common::decision_text::decision_index_text(
@@ -141,7 +181,13 @@ fn fetch_decisions(conn: &SparqlConnection) -> ZakhorResult<Vec<IndexableDoc>> {
         if text.is_empty() {
             continue;
         }
-        docs.push(IndexableDoc { id, text });
+        docs.push(IndexableDoc {
+            id,
+            text,
+            kind: DocKind::Decision,
+            repository_uri,
+            number,
+        });
     }
     Ok(docs)
 }

@@ -77,10 +77,8 @@ impl MemoryHandler {
         {
             let log_uri = decision_uri;
             let sync_uri = log_uri.clone();
-            match tokio::task::spawn_blocking(move || {
-                mgr.sync_observation(&sync_uri, &index_text, &[])
-            })
-            .await
+            match tokio::task::spawn_blocking(move || mgr.sync_decision(&sync_uri, &index_text))
+                .await
             {
                 Ok(Ok(())) => index_synced = true,
                 Ok(Err(e)) => {

@@ -67,6 +67,8 @@ struct HealthResponse {
         decisions::list_decisions,
         decisions::get_decision,
         decisions::get_decision_provenance,
+        decisions::get_project_decisions,
+        decisions::get_repository_decisions,
         entities::list_entities,
         entities::get_entity,
         entities::get_entity_decisions,
@@ -76,6 +78,7 @@ struct HealthResponse {
         admin::rebuild_indexes,
         admin::admin_status,
         projects::list_projects,
+        projects::list_repositories,
         projects::ranking_importance,
     ),
     components(schemas(
@@ -118,6 +121,8 @@ struct HealthResponse {
         admin::AdminStatusResponse,
         projects::ProjectItem,
         projects::ProjectListResponse,
+        projects::RepositoryItem,
+        projects::RepositoryListResponse,
     ))
 )]
 pub struct ApiDoc;
@@ -156,6 +161,15 @@ fn routes() -> Router<ApiState> {
         .route(
             "/decisions/:id/provenance",
             get(decisions::get_decision_provenance),
+        )
+        .route(
+            "/projects/:id/decisions",
+            get(decisions::get_project_decisions),
+        )
+        .route("/repositories", get(projects::list_repositories))
+        .route(
+            "/repositories/:id/decisions",
+            get(decisions::get_repository_decisions),
         )
         .route("/entities", get(entities::list_entities))
         .route("/entities/:id", get(entities::get_entity))

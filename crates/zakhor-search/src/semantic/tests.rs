@@ -112,6 +112,7 @@ fn test_scored_doc_struct() {
         id: "test-123".to_string(),
         score: 0.95,
         text: String::new(),
+        kind: Some("decision".to_string()),
     };
     assert_eq!(doc.id, "test-123");
     assert!((doc.score - 0.95).abs() < 1e-6);

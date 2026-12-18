@@ -1,12 +1,10 @@
 use axum::{Json, extract::Path, extract::State};
 use serde::Serialize;
-use tracker::prelude::SparqlCursorExtManual;
-use zakhor_model::pipeline::EntityRef;
 
 use super::ApiState;
 use crate::api::error::{ApiError, ApiResult};
 use zakhor_common::vocab::DecisionUri;
-use zakhor_storage::sparql::prefix_declarations;
+use zakhor_model::decision::DecisionModel;
 
 // ---------------------------------------------------------------------------
 // Response types
@@ -30,8 +28,20 @@ pub struct DecisionDetail {
     pub rationale: String,
     pub alternatives: Vec<String>,
     pub evidence: Vec<EvidenceItem>,
-    pub entities: Vec<EntityRef>,
+    pub entities: Vec<zakhor_model::pipeline::EntityRef>,
     pub related_decision_ids: Vec<String>,
+    /// Per-repository decision number; absent for unnumbered decisions.
+    pub number: Option<u32>,
+    /// Human code (`<repo-slug>-<number>`); derived, never stored.
+    pub code: Option<String>,
+    pub repository_uri: Option<String>,
+    pub project_uri: Option<String>,
+    /// Decisions this one supersedes.
+    pub supersedes: Vec<String>,
+    /// Decisions that supersede this one.
+    pub superseded_by: Vec<String>,
+    pub conflicts_with: Vec<String>,
+    pub depends_on: Vec<String>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -45,37 +55,6 @@ pub struct ProvenanceItem {
 pub struct ProvenanceResponse {
     pub chain: Vec<ProvenanceItem>,
     pub count: usize,
-}
-
-// ---------------------------------------------------------------------------
-// SPARQL query builders
-// ---------------------------------------------------------------------------
-
-/// Build a SELECT query returning all (predicate, object) pairs for a
-/// decision, giving us all its properties.
-fn build_properties_query(decision_id: &str) -> String {
-    let prefixes = prefix_declarations();
-    format!(
-        "{prefixes}SELECT ?p ?o
-WHERE {{
-  <{id}> ?p ?o .
-}}",
-        prefixes = prefixes,
-        id = decision_id,
-    )
-}
-
-/// Build a SELECT query returning alternatives for a decision.
-fn build_alternatives_query(decision_id: &str) -> String {
-    let prefixes = prefix_declarations();
-    format!(
-        "{prefixes}SELECT ?alt
-WHERE {{
-  <{id}> zakhor:decisionAlternative ?alt .
-}}",
-        prefixes = prefixes,
-        id = decision_id,
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -104,90 +83,75 @@ pub async fn get_decision(
     let decision_id = DecisionUri::parse(id)
         .map_err(|e| ApiError::bad_request(format!("Invalid decision id '{id}': {e}")))?;
 
-    // Decision detail is a series of synchronous Tracker queries; run them on
-    // the blocking pool so the async runtime is not blocked.
+    // The fetch is synchronous Tracker work shared with MCP; run it on the
+    // blocking pool so the async runtime is not blocked.
     let state = state.clone();
     let detail = tokio::task::spawn_blocking(move || -> ApiResult<DecisionDetail> {
-        let id = decision_id.as_str();
-
-        // Query all properties of this decision
-        let sparql = build_properties_query(id);
-        let cursor = state
-            .connection()
-            .query(&sparql, None::<&gio::Cancellable>)
-            .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
-
-        let zakhor_prefix = "http://zakhor/ns/";
-        let rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-        let nrl_added = "http://tracker.api.gnome.org/ontology/v3/nrl#added";
-        let mut outcome = String::new();
-        let mut context = String::new();
-        let mut rationale = String::new();
-        let mut status = String::new();
-        let mut created: Option<String> = None;
-        let mut found_decision = false;
-
-        while cursor
-            .next(None::<&gio::Cancellable>)
-            .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-        {
-            let p = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
-            let o = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
-
-            if p == rdf_type && o == format!("{}Decision", zakhor_prefix) {
-                found_decision = true;
-            } else if p == format!("{}decisionOutcome", zakhor_prefix) {
-                outcome = o;
-            } else if p == format!("{}decisionContext", zakhor_prefix) {
-                context = o;
-            } else if p == format!("{}decisionRationale", zakhor_prefix) {
-                rationale = o;
-            } else if p == format!("{}decisionStatus", zakhor_prefix) {
-                // The decision's real status (proposed/accepted/rejected/superseded), not a
-                // hardcoded default (#96).
-                status = o;
-            } else if p == nrl_added {
-                // Tracker-maintained creation timestamp.
-                created = Some(o);
+        // Decision not found and "ontology still loading" are both reported
+        // as a missing decision: the graph genuinely has none yet.
+        let snapshot = match DecisionModel::get(state.connection(), decision_id.as_iri()) {
+            Ok(Some(snapshot)) => snapshot,
+            Ok(None) => {
+                return Err(ApiError::bad_request(format!(
+                    "Decision not found: {}",
+                    decision_id.as_str()
+                )));
             }
-        }
-
-        if !found_decision {
-            return Err(ApiError::bad_request(format!("Decision not found: {id}")));
-        }
-
-        // Fetch alternatives separately
-        let alternatives = fetch_alternatives(state.connection(), id)?;
-
-        let title = if outcome.is_empty() {
-            id.to_string()
-        } else {
-            outcome.clone()
+            Err(error) if crate::api::decisions::is_missing_schema_error(&error) => {
+                return Err(ApiError::bad_request(format!(
+                    "Decision not found: {}",
+                    decision_id.as_str()
+                )));
+            }
+            Err(error) => return Err(ApiError::internal(error)),
         };
 
-        Ok(DecisionDetail {
-            id: id.to_string(),
-            title,
-            // A decision created through DecisionModel always has a status; an
-            // empty one signals corrupt data rather than a default.
-            status,
-            created,
-            // No per-decision modified *time* exists: Tracker's nrl:modified is
-            // a modification counter, not a displayable timestamp.
-            modified: None,
-            context,
-            outcome,
-            rationale,
-            alternatives,
-            evidence: vec![],
-            entities: vec![],
-            related_decision_ids: vec![],
-        })
+        Ok(decision_detail_from_snapshot(snapshot))
     })
     .await
     .map_err(|e| ApiError::internal(format!("Decision detail task failed: {e}")))??;
 
     Ok(Json(detail))
+}
+
+/// Map the model snapshot onto the REST detail response.
+fn decision_detail_from_snapshot(
+    snapshot: zakhor_model::decision::DecisionSnapshot,
+) -> DecisionDetail {
+    let code = snapshot
+        .number
+        .as_ref()
+        .zip(snapshot.repository_uri.as_deref())
+        .and_then(|(number, repo)| zakhor_common::decision_code::decision_code(repo, *number));
+    let title = if snapshot.outcome.is_empty() {
+        snapshot.id.clone()
+    } else {
+        snapshot.outcome.clone()
+    };
+    DecisionDetail {
+        id: snapshot.id,
+        title,
+        status: snapshot.status,
+        created: snapshot.created,
+        // No per-decision modified *time* exists: Tracker's nrl:modified is
+        // a modification counter, not a displayable timestamp.
+        modified: None,
+        context: snapshot.context,
+        outcome: snapshot.outcome,
+        rationale: snapshot.rationale,
+        alternatives: snapshot.alternatives,
+        evidence: vec![],
+        entities: vec![],
+        related_decision_ids: vec![],
+        number: snapshot.number,
+        code,
+        repository_uri: snapshot.repository_uri,
+        project_uri: snapshot.project_uri,
+        supersedes: snapshot.supersedes,
+        superseded_by: snapshot.superseded_by,
+        conflicts_with: snapshot.conflicts_with,
+        depends_on: snapshot.depends_on,
+    }
 }
 
 #[utoipa::path(
@@ -214,60 +178,12 @@ pub async fn get_decision_provenance(
 }
 
 // ---------------------------------------------------------------------------
-// Helper functions
-// ---------------------------------------------------------------------------
-
-fn fetch_alternatives(
-    conn: &tracker::SparqlConnection,
-    decision_id: &str,
-) -> Result<Vec<String>, ApiError> {
-    let sparql = build_alternatives_query(decision_id);
-    let cursor = conn
-        .query(&sparql, None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("SPARQL error: {e}")))?;
-
-    let mut alternatives = Vec::new();
-    while cursor
-        .next(None::<&gio::Cancellable>)
-        .map_err(|e| ApiError::internal(format!("Cursor error: {e}")))?
-    {
-        if let Some(alt) = cursor.string(0) {
-            alternatives.push(alt.to_string());
-        }
-    }
-    Ok(alternatives)
-}
-
-// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_build_properties_query() {
-        let q = build_properties_query("urn:uuid:abc-123");
-        assert!(q.contains("<urn:uuid:abc-123>"));
-        assert!(q.contains("SELECT ?p ?o"));
-    }
-
-    #[test]
-    fn test_build_properties_query_assumes_validated_iri() {
-        // The handler parses the path id with DecisionUri before calling the
-        // builder, so the builder embeds it verbatim without munging.
-        let q = build_properties_query("urn:uuid:abc");
-        assert!(q.contains("<urn:uuid:abc>"));
-        assert!(!q.contains("<<"));
-    }
-
-    #[test]
-    fn test_build_alternatives_query() {
-        let q = build_alternatives_query("urn:uuid:xyz");
-        assert!(q.contains("zakhor:decisionAlternative"));
-        assert!(q.contains("<urn:uuid:xyz>"));
-    }
 
     #[test]
     fn test_decision_detail_alternatives() {
@@ -284,9 +200,18 @@ mod tests {
             evidence: vec![],
             entities: vec![],
             related_decision_ids: vec![],
+            number: Some(7),
+            code: Some("my-repo-0007".to_string()),
+            repository_uri: Some("http://zakhor/ns/repository/my-repo".to_string()),
+            project_uri: None,
+            supersedes: vec![],
+            superseded_by: vec![],
+            conflicts_with: vec![],
+            depends_on: vec![],
         };
         assert_eq!(detail.alternatives.len(), 2);
         assert_eq!(detail.outcome, "out");
+        assert_eq!(detail.code.as_deref(), Some("my-repo-0007"));
     }
 
     #[test]

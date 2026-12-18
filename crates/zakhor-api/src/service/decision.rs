@@ -182,12 +182,19 @@ fn read_repository_counter(conn: &tracker::SparqlConnection, repo: &str) -> Serv
 }
 
 /// Insert the counter triple with value 0 when the repository has none.
+///
+/// The node is typed `zakhor:Repository` in the same INSERT DATA: the store
+/// ontology declares `repositoryNextDecisionNumber` with domain Repository,
+/// so Tracker rejects the property on an untyped subject. An agent recording
+/// a decision against a fresh repository URI gets a (minimal, unlabelled)
+/// repository node rather than a failed write. Re-inserting the type is a
+/// no-op when the node already carries it.
 fn ensure_repository_counter(conn: &tracker::SparqlConnection, repo: &str) -> ServiceResult<()> {
     if repository_counter_exists(conn, repo)? {
         return Ok(());
     }
     let sparql = format!(
-        "PREFIX zakhor: <http://zakhor/ns/> INSERT DATA {{ <{}> <{}> 0 . }}",
+        "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX zakhor: <http://zakhor/ns/>\nINSERT DATA {{ <{}> rdf:type zakhor:Repository ; <{}> 0 . }}",
         repo,
         vocab::repository_next_decision_number_iri().as_str(),
     );

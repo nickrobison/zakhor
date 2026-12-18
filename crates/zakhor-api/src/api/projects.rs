@@ -3,7 +3,7 @@
 use axum::{Json, extract::State};
 use serde::Serialize;
 use utoipa::ToSchema;
-use zakhor_common::vocab::ProjectUri;
+use zakhor_common::vocab::{ProjectUri, RepositoryUri};
 use zakhor_model::ranking::ScoredEntity;
 
 use super::ApiState;
@@ -70,4 +70,49 @@ pub async fn ranking_importance(
     .map_err(|e| ApiError::internal(format!("Ranking task failed: {e}")))?;
     let result = result.map_err(ApiError::internal)?;
     Ok(Json(result))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RepositoryItem {
+    #[schema(value_type = String)]
+    pub uri: RepositoryUri,
+    pub label: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RepositoryListResponse {
+    pub repositories: Vec<RepositoryItem>,
+    pub count: usize,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/repositories",
+    responses(
+        (status = OK, description = "List all repositories", body = RepositoryListResponse),
+    )
+)]
+pub async fn list_repositories(
+    State(state): State<ApiState>,
+) -> ApiResult<Json<RepositoryListResponse>> {
+    // Repository listing is synchronous SPARQL work; run it on the blocking pool.
+    let state = state.clone();
+    let result =
+        tokio::task::spawn_blocking(move || crate::project::list_repositories(state.connection()))
+            .await
+            .map_err(|e| ApiError::internal(format!("Repository query task failed: {e}")))?;
+    let repositories = result.map_err(ApiError::internal)?;
+    let items: Vec<RepositoryItem> = repositories
+        .into_iter()
+        // list_repositories already drops rows whose stored URI will not parse.
+        .map(|r| RepositoryItem {
+            uri: r.uri,
+            label: r.name,
+        })
+        .collect();
+    let count = items.len();
+    Ok(Json(RepositoryListResponse {
+        repositories: items,
+        count,
+    }))
 }

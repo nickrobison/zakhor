@@ -75,6 +75,19 @@ fn record_decision_assigns_sequential_numbers_per_repository() {
 }
 
 #[test]
+fn record_decision_types_a_fresh_repository_and_numbers_it() {
+    let conn = test_store("fresh-repo");
+    let repo = "http://zakhor/ns/repository/fresh-repo-node".to_string();
+
+    // No node for the repository exists: the service must type it (the store
+    // ontology rejects the counter property on an untyped subject) and still
+    // assign the number — the agent flow never pre-creates the node.
+    let out = record_decision(&conn, &input(Some(&repo))).expect("record against fresh repo");
+    assert_eq!(decision_number(&conn, out.decision_uri.as_str()), 1);
+    assert_eq!(repository_counter(&conn, &repo), 1);
+}
+
+#[test]
 fn record_decision_without_repository_has_no_number() {
     let conn = test_store("no-repository");
     let out = record_decision(&conn, &input(None)).expect("record");
