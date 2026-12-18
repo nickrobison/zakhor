@@ -5,75 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { useState } from "react";
 import { DecisionsPage } from "@/pages/DecisionsPage";
 import { DecisionDetailPage } from "@/pages/DecisionDetailPage";
-import type { DecisionsResponse, DecisionDetail, ProvenanceResponse } from "@/lib/api/decisions";
-
-const mockDecisionsList: DecisionsResponse = {
-  decisions: [
-    {
-      id: "decision-1",
-      title: "Use React Flow for graph visualization",
-      status: "active",
-      created: "2024-01-15",
-      modified: "2024-06-01",
-      confidence: 85,
-      evidence_count: 2,
-      entity_tags: [{ uri: "urn:zakhor:entity:react-flow", label: "React Flow" }],
-    },
-    {
-      id: "decision-2",
-      title: "Keep API REST-only for web UI",
-      status: "active",
-      created: "2024-02-01",
-      modified: "2024-06-02",
-      confidence: 92,
-      evidence_count: 3,
-      entity_tags: [],
-    },
-    {
-      id: "decision-3",
-      title: "Archive old design",
-      status: "archived",
-      created: "2023-01-01",
-      modified: "2024-01-01",
-      confidence: 45,
-      evidence_count: 1,
-      entity_tags: [{ uri: "urn:zakhor:entity:old-design", label: "Old Design" }],
-    },
-  ],
-  count: 3,
-  total: 3,
-};
-
-const mockDetailDecision: DecisionDetail = {
-  id: "decision-1",
-  title: "Use React Flow for graph visualization",
-  status: "active",
-  created: "2024-01-15",
-  modified: "2024-06-01",
-  confidence: 85,
-  summary: "React Flow provides the best balance of features and performance for our graph visualization needs.",
-  context: "Need interactive graph visualization for knowledge base",
-  outcome: "Selected React Flow for its customization and TypeScript support",
-  rationale: "React Flow provides the best balance of features and performance",
-  alternatives: ["D3.js", "Vis.js", "Sigma.js"],
-  evidence: [
-    { source: "benchmark-1", content: "React Flow scored highest on performance tests" },
-    { source: "user-research", content: "Developers prefer React Flow's API" },
-  ],
-  entities: [
-    { uri: "urn:zakhor:entity:react-flow", label: "React Flow" },
-    { uri: "urn:zakhor:entity:graph-viz", label: "Graph Visualization" },
-  ],
-  related_decision_ids: ["decision-2"],
-};
-
-const mockProvenance: ProvenanceResponse = {
-  chain: [
-    { step: "observation-1", label: "Initial research on graph libraries", source: "research-notes.md" },
-    { step: "decision-1", label: "Spike implementation comparison", source: "spike-2024-01.md" },
-  ],
-  count: 2,
-};
+import { mockDecisionsList, mockDetailDecision, mockProvenance } from "@/lib/api/mockDecisions";
 
 const mocks = vi.hoisted(() => ({
   listDecisions: vi.fn(),
@@ -89,7 +21,7 @@ vi.mock("@/lib/api/decisions", () => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
-  useSearch: () => ({ q: "", status: "active", sort: "created", limit: 20, offset: 0 }),
+  useSearch: () => ({ q: "", status: "proposed", sort: "created", limit: 20, offset: 0 }),
   useParams: () => ({ decisionId: "decision-1" }),
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params?: { decisionId?: string; entityId?: string } }) =>
     params?.decisionId || params?.entityId ? (
@@ -159,7 +91,7 @@ describe("DecisionsPage", () => {
     renderDecisionsPage();
 
     expect(screen.getByPlaceholderText(/search decisions/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /active/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /proposed/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /superseded/i })).toBeInTheDocument();
   });
 
@@ -177,7 +109,7 @@ describe("DecisionsPage", () => {
     await waitFor(() => {
       expect(mocks.listDecisions).toHaveBeenCalledWith({
         q: "",
-        status: "active",
+        status: "proposed",
         sort: "created",
         limit: 20,
         offset: 0,
@@ -205,8 +137,8 @@ describe("DecisionsPage", () => {
     renderDecisionsPage();
 
     await waitFor(() => {
-      expect(screen.getAllByText("active").length).toBeGreaterThan(0);
-      expect(screen.getByText("archived")).toBeInTheDocument();
+      expect(screen.getAllByText("proposed").length).toBeGreaterThan(0);
+      expect(screen.getByText("superseded")).toBeInTheDocument();
     });
   });
 
@@ -282,8 +214,8 @@ describe("DecisionsPage", () => {
     await waitFor(() => screen.getByText(/showing/i));
 
     const links = screen.getAllByRole("link");
-    const reactFlowLink = links.find((link) => link.getAttribute("href") === "/entities/$entityId/urn:zakhor:entity:react-flow");
-    const oldDesignLink = links.find((link) => link.getAttribute("href") === "/entities/$entityId/urn:zakhor:entity:old-design");
+    const reactFlowLink = links.find((link) => link.getAttribute("href") === "/entities/$entityId/entity:react-flow");
+    const oldDesignLink = links.find((link) => link.getAttribute("href") === "/entities/$entityId/entity:old-design");
     expect(reactFlowLink).toBeInTheDocument();
     expect(oldDesignLink).toBeInTheDocument();
   });

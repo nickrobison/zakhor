@@ -1,4 +1,9 @@
 import type { Page } from "@playwright/test";
+import {
+  mockDecisionsList,
+  mockDetailDecision,
+  mockProvenance,
+} from "../../src/lib/api/mockDecisions";
 
 export const apiFixtures = {
   health: { status: "ok" },
@@ -10,71 +15,9 @@ export const apiFixtures = {
     indexes_available: true,
   },
   rebuild: { status: "accepted", message: "Index rebuild accepted" },
-  decisions: {
-    decisions: [
-      {
-        id: "decision-1",
-        title: "Use React Flow for graph visualization",
-        status: "active",
-        created: "2024-01-15T00:00:00.000Z",
-        modified: "2024-06-01T00:00:00.000Z",
-        confidence: 85,
-        evidence_count: 2,
-        entity_tags: [{ uri: "entity:react-flow", label: "React Flow" }],
-      },
-      {
-        id: "decision-2",
-        title: "Keep API REST-only for web UI",
-        status: "active",
-        created: "2024-02-01T00:00:00.000Z",
-        modified: "2024-06-02T00:00:00.000Z",
-        confidence: 92,
-        evidence_count: 3,
-        entity_tags: [],
-      },
-      {
-        id: "decision-3",
-        title: "Archive old design",
-        status: "superseded",
-        created: "2023-01-01T00:00:00.000Z",
-        modified: "2024-01-01T00:00:00.000Z",
-        confidence: 45,
-        evidence_count: 1,
-        entity_tags: [{ uri: "entity:old-design", label: "Old Design" }],
-      },
-    ],
-    count: 3,
-    total: 3,
-  },
-  decisionDetail: {
-    id: "decision-1",
-    title: "Use React Flow for graph visualization",
-    status: "active",
-    created: "2024-01-15T00:00:00.000Z",
-    modified: "2024-06-01T00:00:00.000Z",
-    confidence: 85,
-    summary: "React Flow provides the best balance of features and performance for our graph visualization needs.",
-    context: "Need interactive graph visualization for the knowledge base",
-    outcome: "Selected React Flow for its customization and TypeScript support",
-    rationale: "React Flow provides the best balance of features and performance",
-    alternatives: ["D3.js", "Vis.js", "Sigma.js"],
-    evidence: [
-      { source: "benchmark-1", content: "React Flow scored highest on performance tests" },
-      { source: "user-research", content: "Developers prefer React Flow's API" },
-    ],
-    entities: [
-      { uri: "entity:react-flow", label: "React Flow" },
-      { uri: "entity:graph-viz", label: "Graph Visualization" },
-    ],
-    related_decision_ids: ["decision-2"],
-  },
-  provenance: {
-    chain: [
-      { step: "observation-1", label: "Initial research on graph libraries", source: "research-notes.md" },
-      { step: "decision-1", label: "Spike implementation comparison", source: "spike-2024-01.md" },
-    ],
-    count: 2,
-  },
+  decisions: mockDecisionsList,
+  decisionDetail: mockDetailDecision,
+  provenance: mockProvenance,
   entities: {
     entities: [
       { uri: "entity:react-flow", label: "React Flow", types: ["Technology"], decision_count: 1, observation_count: 1 },
@@ -94,7 +37,7 @@ export const apiFixtures = {
     source_locations: [{ uri: "src/components/graph/GraphView.tsx:12", label: "GraphView.tsx" }],
   },
   entityDecisions: {
-    decisions: [{ id: "decision-1", title: "Use React Flow for graph visualization", status: "active" }],
+    decisions: [{ id: "decision-1", title: "Use React Flow for graph visualization", status: "proposed" }],
     count: 1,
   },
   entityObservations: {

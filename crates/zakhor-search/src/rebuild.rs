@@ -52,7 +52,7 @@ fn decisions_query() -> String {
             <{rationale}> ?rationale .\n\
         FILTER NOT EXISTS {{\n\
             ?id <{status_iri}> ?status_value .\n\
-            FILTER(STR(?status_value) = \"{status}\")\n\
+            FILTER(STR(?status_value) = \"rejected\" || STR(?status_value) = \"superseded\")\n\
         }}\n\
     }}",
         decision = vocab::decision_iri(),
@@ -60,7 +60,6 @@ fn decisions_query() -> String {
         outcome = vocab::decision_outcome_iri(),
         rationale = vocab::decision_rationale_iri(),
         status_iri = vocab::decision_status_iri(),
-        status = vocab::decision_status::SUPERSEDED,
     )
 }
 
@@ -251,7 +250,7 @@ mod tests {
         with_store(|conn| {
             let decision_uri = "urn:uuid:11111111-2222-3333-4444-555555555555";
             let token = "ZakhorRebuildToken_Q7W2";
-            insert_decision(conn, decision_uri, token, vocab::decision_status::ACTIVE);
+            insert_decision(conn, decision_uri, token, vocab::decision_status::PROPOSED);
 
             let docs = fetch_all(conn).expect("fetch_all over a store holding a decision");
 
@@ -292,7 +291,7 @@ mod tests {
                 conn,
                 active_uri,
                 "ZakhorRebuildToken_ACTIVE",
-                vocab::decision_status::ACTIVE,
+                vocab::decision_status::PROPOSED,
             );
             insert_decision(
                 conn,

@@ -5307,6 +5307,7 @@ dependencies = [
  "zakhor-model",
  "zakhor-search",
  "zakhor-storage",
+ "zakhor-test-util",
 ]
 
 [[package]]
@@ -5350,6 +5351,7 @@ dependencies = [
  "zakhor-common",
  "zakhor-search",
  "zakhor-storage",
+ "zakhor-test-util",
 ]
 
 [[package]]
@@ -5382,6 +5384,15 @@ dependencies = [
  "tracing",
  "tracker-rs",
  "zakhor-common",
+]
+
+[[package]]
+name = "zakhor-test-util"
+version = "0.1.0"
+dependencies = [
+ "tracker-rs",
+ "zakhor-common",
+ "zakhor-storage",
 ]
 
 [[package]]

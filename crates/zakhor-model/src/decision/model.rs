@@ -6,6 +6,9 @@ use zakhor_common::vocab;
 use zakhor_storage::schema;
 use zakhor_storage::sparql::{self as storage_sparql, Prefix};
 
+/// `xsd:integer` IRI for typed numeric literals in generated SPARQL.
+const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
+
 /// Arguments for creating a new Decision directly (no Candidate/Proposed).
 #[derive(Clone, Debug)]
 pub struct CreateDecisionArgs {
@@ -29,6 +32,14 @@ pub struct CreateDecisionArgs {
     pub depends_on: Vec<Iri<String>>,
     /// Optional project URI this decision belongs to.
     pub project_uri: Option<Iri<String>>,
+    /// Optional URI of the repository this decision belongs to.
+    pub repository_uri: Option<Iri<String>>,
+    /// Initial status: [`vocab::decision_status::PROPOSED`] or
+    /// [`vocab::decision_status::ACCEPTED`].
+    pub status: String,
+    /// Per-repository decision number, assigned by the service layer when
+    /// `repository_uri` is present.
+    pub number: Option<u32>,
 }
 
 /// Result of creating a Decision.
@@ -83,6 +94,7 @@ impl DecisionModel {
         conn: &SparqlConnection,
         args: CreateDecisionArgs,
     ) -> Result<CreateDecisionResult, String> {
+        Self::validate_create_status(&args.status)?;
         let decision_uri_string = tracker::functions::sparql_get_uuid_urn()
             .ok_or_else(|| "Failed to generate UUID".to_string())?
             .to_string();
@@ -108,9 +120,68 @@ impl DecisionModel {
 
         Ok(CreateDecisionResult {
             decision_uri,
-            status: vocab::decision_status::ACTIVE.to_string(),
+            status: args.status,
             supersedes_warning,
         })
+    }
+
+    /// Validate the status accepted at create time: `proposed` or `accepted`.
+    ///
+    /// `active` is legacy-only; the one-time migration backfills it to
+    /// `accepted`, after which `active` is rejected (the honest-status
+    /// contract from #96).
+    fn validate_create_status(status: &str) -> Result<(), String> {
+        match status {
+            vocab::decision_status::PROPOSED | vocab::decision_status::ACCEPTED => Ok(()),
+            other => Err(format!(
+                "invalid decision status: {other} (expected proposed or accepted)"
+            )),
+        }
+    }
+
+    /// Validate a lifecycle status transition.
+    ///
+    /// Transition map: proposed -> {accepted, rejected, superseded};
+    /// accepted -> {superseded}; rejected and superseded terminal.
+    pub fn validate_transition(current: &str, to: &str) -> Result<(), String> {
+        if !vocab::decision_transition_allowed(current, to) {
+            return Err(format!("invalid transition {current} -> {to}"));
+        }
+        Ok(())
+    }
+
+    /// Transition a decision's status to `to`, enforcing the transition map.
+    ///
+    /// The `superseded` path reuses [`DecisionModel::supersede`] so the
+    /// tombstone semantics are preserved.
+    pub fn transition_status(
+        conn: &SparqlConnection,
+        decision_uri: &Iri<String>,
+        to: &str,
+    ) -> Result<(), String> {
+        if to == vocab::decision_status::SUPERSEDED {
+            return Self::supersede(conn, decision_uri);
+        }
+        let current = Self::query_status(conn, decision_uri)?.ok_or_else(|| {
+            format!(
+                "cannot transition {}: no zakhor:decisionStatus found",
+                decision_uri.as_str()
+            )
+        })?;
+        Self::validate_transition(&current, to)?;
+        let sparql = format!(
+            "{}DELETE {{\n <{}> <{}> ?old_status .\n}}\nINSERT {{\n <{}> <{}> {} .\n}}\nWHERE {{\n <{}> <{}> ?old_status .\n}}",
+            storage_sparql::prefix_declarations(),
+            decision_uri.as_str(),
+            vocab::decision_status_iri().as_str(),
+            decision_uri.as_str(),
+            vocab::decision_status_iri().as_str(),
+            storage_sparql::escape_literal(to),
+            decision_uri.as_str(),
+            vocab::decision_status_iri().as_str(),
+        );
+        conn.update(&sparql, None::<&Cancellable>)
+            .map_err(|e| format!("Failed to transition decision status: {}", e))
     }
 
     /// Supersede an existing decision (set its status to `superseded`) and
@@ -224,7 +295,7 @@ pub(crate) fn build_create_decision_sparql(
     let context_lit = storage_sparql::escape_literal(&args.context);
     let outcome_lit = storage_sparql::escape_literal(&args.outcome);
     let rationale_lit = storage_sparql::escape_literal(&args.rationale);
-    let status_lit = storage_sparql::escape_literal(vocab::decision_status::ACTIVE);
+    let status_lit = storage_sparql::escape_literal(&args.status);
 
     sparql.push_str(&format!(
         "  <{}> rdf:type <{}> ;\n              <{}> {} ;\n              <{}> {} ;\n              <{}> {} ;\n              <{}> {} .\n",
@@ -235,6 +306,18 @@ pub(crate) fn build_create_decision_sparql(
         schema::decision_rationale_iri().as_str(), rationale_lit,
         vocab::decision_status_iri().as_str(), status_lit,
     ));
+
+    // Per-repository decision number (written only when a number was
+    // assigned by the service layer).
+    if let Some(number) = args.number {
+        let number_lit = format!("\"{}\"^^<{}>", number, XSD_INTEGER);
+        sparql.push_str(&format!(
+            "  <{}> <{}> {} .\n",
+            decision_uri.as_str(),
+            vocab::decision_number_iri().as_str(),
+            number_lit,
+        ));
+    }
 
     // Alternatives
     for alt in &args.alternatives {
@@ -304,6 +387,16 @@ pub(crate) fn build_create_decision_sparql(
             decision_uri.as_str(),
             vocab::belongs_to_project_iri().as_str(),
             project.as_str(),
+        ));
+    }
+
+    // Repository association
+    if let Some(ref repo) = args.repository_uri {
+        sparql.push_str(&format!(
+            "  <{}> <{}> <{}> .\n",
+            decision_uri.as_str(),
+            vocab::belongs_to_repository_iri().as_str(),
+            repo.as_str(),
         ));
     }
 

@@ -34,3 +34,6 @@ hf-hub = "0.5"
 gline-rs = { git = "https://github.com/nickrobison/gline-rs", branch = "relex-decode" }
 orp = { git = "https://github.com/nickrobison/orp", branch = "relex-decode" }
 ort = { version = "2.0.0-rc.12" }
+
+[dev-dependencies]
+zakhor-test-util = { workspace = true }

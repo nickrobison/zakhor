@@ -118,6 +118,14 @@ pub fn decision_status_iri() -> &'static Iri {
     iri!("http://zakhor/ns/decisionStatus")
 }
 
+pub fn decision_number_iri() -> &'static Iri {
+    iri!("http://zakhor/ns/decisionNumber")
+}
+
+pub fn repository_next_decision_number_iri() -> &'static Iri {
+    iri!("http://zakhor/ns/repositoryNextDecisionNumber")
+}
+
 pub fn tombstone_iri() -> &'static Iri {
     iri!("http://zakhor/ns/tombstone")
 }

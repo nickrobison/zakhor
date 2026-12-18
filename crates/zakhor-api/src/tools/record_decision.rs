@@ -37,6 +37,8 @@ impl MemoryHandler {
             affects: Vec::new(),
             derived_from: Vec::new(),
             project_uri: args.project_uri.clone(),
+            repository_uri: args.repository_uri.clone(),
+            status: args.status.clone(),
             supersedes: args.supersedes.clone(),
             conflicts_with: Vec::new(),
             depends_on: Vec::new(),
@@ -116,6 +118,9 @@ fn index_text_for(
         conflicts_with: Vec::new(),
         depends_on: Vec::new(),
         project_uri: None,
+        repository_uri: None,
+        status: "proposed".into(),
+        number: None,
     })
 }
 

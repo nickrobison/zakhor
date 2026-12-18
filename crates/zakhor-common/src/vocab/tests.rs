@@ -225,6 +225,8 @@ fn test_all_predicate_iris_use_zakhor_ns() {
         observation_content_iri(),
         observation_created_at_iri(),
         decision_status_iri(),
+        decision_number_iri(),
+        repository_next_decision_number_iri(),
         tombstone_iri(),
         graph_importance_iri(),
         provenance_quality_iri(),
@@ -252,7 +254,52 @@ fn test_all_predicate_iris_use_zakhor_ns() {
 #[test]
 fn test_decision_status_constants() {
     assert_eq!(decision_status::ACTIVE, "active");
+    assert_eq!(decision_status::PROPOSED, "proposed");
+    assert_eq!(decision_status::ACCEPTED, "accepted");
+    assert_eq!(decision_status::REJECTED, "rejected");
     assert_eq!(decision_status::SUPERSEDED, "superseded");
+}
+
+#[test]
+fn test_decision_number_iri() {
+    let iri = decision_number_iri();
+    assert!(iri.as_str().contains("zakhor"));
+    assert!(iri.as_str().ends_with("decisionNumber"));
+}
+
+#[test]
+fn test_repository_next_decision_number_iri() {
+    let iri = repository_next_decision_number_iri();
+    assert!(iri.as_str().contains("zakhor"));
+    assert!(iri.as_str().ends_with("repositoryNextDecisionNumber"));
+}
+
+#[test]
+fn test_allowed_decision_transitions() {
+    assert!(decision_transition_allowed(
+        decision_status::PROPOSED,
+        decision_status::ACCEPTED
+    ));
+    assert!(decision_transition_allowed(
+        decision_status::PROPOSED,
+        decision_status::REJECTED
+    ));
+    assert!(decision_transition_allowed(
+        decision_status::PROPOSED,
+        decision_status::SUPERSEDED
+    ));
+    assert!(!decision_transition_allowed(
+        decision_status::ACCEPTED,
+        decision_status::PROPOSED
+    ));
+    assert!(!decision_transition_allowed(
+        decision_status::REJECTED,
+        decision_status::ACCEPTED
+    ));
+    assert!(!decision_transition_allowed(
+        decision_status::SUPERSEDED,
+        decision_status::ACCEPTED
+    ));
 }
 
 #[test]
@@ -490,12 +537,17 @@ fn test_canonical_schema_covers_all_vocabulary_properties() {
         ("alternative", decision_alternative_iri().as_str()),
         ("decisionRationale", decision_rationale_iri().as_str()),
         ("decisionStatus", decision_status_iri().as_str()),
+        ("decisionNumber", decision_number_iri().as_str()),
         ("conflictsWith", conflicts_with_iri().as_str()),
         ("dependsOn", depends_on_iri().as_str()),
         ("supersedes", supersedes_iri().as_str()),
         ("evidenceFor", evidence_for_iri().as_str()),
         ("belongsToProject", belongs_to_project_iri().as_str()),
         ("belongsToRepository", belongs_to_repository_iri().as_str()),
+        (
+            "repositoryNextDecisionNumber",
+            repository_next_decision_number_iri().as_str(),
+        ),
         ("toolName", tool_name_iri().as_str()),
         ("toolArguments", tool_arguments_iri().as_str()),
         ("sessionId", session_id_iri().as_str()),
