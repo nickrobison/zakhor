@@ -18,7 +18,12 @@ fn test_create_and_search() {
     let index = LexicalIndex::new(&path).expect("Failed to create index");
 
     index
-        .add("doc-1", "The quick brown fox jumps over the lazy dog", &[])
+        .add(
+            "doc-1",
+            "The quick brown fox jumps over the lazy dog",
+            &[],
+            "observation",
+        )
         .expect("Failed to add document");
 
     let results = index.search("fox", 10).expect("Failed to search");
@@ -42,7 +47,7 @@ fn test_search_no_match() {
     let index = LexicalIndex::new(&path).expect("Failed to create index");
 
     index
-        .add("doc-1", "Hello world", &[])
+        .add("doc-1", "Hello world", &[], "observation")
         .expect("Failed to add document");
 
     let results = index.search("nonexistent", 10).expect("Failed to search");
@@ -60,13 +65,18 @@ fn test_multiple_documents() {
     let index = LexicalIndex::new(&path).expect("Failed to create index");
 
     index
-        .add("doc-1", "Rust programming language", &[])
+        .add("doc-1", "Rust programming language", &[], "observation")
         .unwrap();
     index
-        .add("doc-2", "Python programming language", &[])
+        .add("doc-2", "Python programming language", &[], "observation")
         .unwrap();
     index
-        .add("doc-3", "JavaScript for web development", &[])
+        .add(
+            "doc-3",
+            "JavaScript for web development",
+            &[],
+            "observation",
+        )
         .unwrap();
 
     let results = index.search("programming", 10).expect("Failed to search");
@@ -82,7 +92,9 @@ fn test_open_existing_index() {
     let path = test_index_path();
     {
         let index = LexicalIndex::new(&path).expect("Failed to create index");
-        index.add("doc-1", "Persistent data", &[]).unwrap();
+        index
+            .add("doc-1", "Persistent data", &[], "observation")
+            .unwrap();
     }
     // Reopen the same directory
     let opened = LexicalIndex::new(&path).expect("Failed to open existing index");
@@ -104,6 +116,7 @@ fn test_search_limit() {
                 &format!("doc-{i}"),
                 &format!("document number {i} with common text"),
                 &[],
+                "observation",
             )
             .unwrap();
     }
@@ -136,7 +149,12 @@ fn test_with_entity_refs() {
         "http://example.org/e2".into(),
     ];
     index
-        .add("doc-1", "Document with entity references", &refs)
+        .add(
+            "doc-1",
+            "Document with entity references",
+            &refs,
+            "observation",
+        )
         .expect("Failed to add with refs");
 
     let results = index.search("entity", 10).expect("Failed to search");

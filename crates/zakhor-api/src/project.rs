@@ -362,6 +362,45 @@ pub fn link_to_repository(
     Ok(())
 }
 
+/// List all repositories, mirroring [`list_projects`].
+pub fn list_repositories(conn: &SparqlConnection) -> Result<Vec<Repository>, String> {
+    let sparql = format!(
+        r#"{}SELECT ?uri ?label ?comment WHERE {{
+  ?uri rdf:type zakhor:Repository .
+  ?uri rdfs:label ?label .
+  OPTIONAL {{ ?uri rdfs:comment ?comment . }}
+}}
+ORDER BY ?label"#,
+        prefix_declarations(),
+    );
+
+    let cursor = conn
+        .query(&sparql, None::<&Cancellable>)
+        .map_err(|e| format!("List repositories failed: {e}"))?;
+
+    let mut repositories = Vec::new();
+    while cursor
+        .next(None::<&Cancellable>)
+        .map_err(|e| format!("Cursor error: {e}"))?
+    {
+        let uri = cursor.string(0).map(|s| s.to_string()).unwrap_or_default();
+        let name = cursor.string(1).map(|s| s.to_string()).unwrap_or_default();
+        let desc = cursor.string(2).map(|s| s.to_string());
+        // A stored row that is not a well-formed IRI is skipped rather than
+        // failing the whole listing.
+        let Ok(uri) = RepositoryUri::parse(uri) else {
+            continue;
+        };
+        repositories.push(Repository {
+            uri,
+            name,
+            description: desc.filter(|s| !s.is_empty()),
+        });
+    }
+
+    Ok(repositories)
+}
+
 /// List all projects.
 pub fn list_projects(conn: &SparqlConnection) -> Result<Vec<Project>, String> {
     let sparql = format!(

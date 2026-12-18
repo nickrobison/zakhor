@@ -70,9 +70,9 @@ export const apiFixtures = {
   },
   search: {
     results: [
-      { id: "decision:react-flow", score: 0.98 },
-      { id: "entity:graph-viz", score: 0.91 },
-      { id: "observation:tracker-memory", score: 0.87 },
+      { id: "decision:react-flow", score: 0.98, kind: "decision" },
+      { id: "entity:graph-viz", score: 0.91, kind: null },
+      { id: "observation:tracker-memory", score: 0.87, kind: "observation" },
     ],
     count: 3,
     warning: null,
