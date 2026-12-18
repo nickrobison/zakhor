@@ -140,3 +140,58 @@ def sparql_bindings(sparql_client: SPARQLWrapper, query: str) -> list[dict]:
     sparql_client.setReturnFormat(JSON)
     raw = sparql_client.query().convert()
     return raw.get("results", {}).get("bindings", [])
+
+
+def assert_plain_text_content_queryable(
+    sparql_client: SPARQLWrapper, obs_uri: str, test_text: str
+) -> None:
+    """Assert an endpoint SELECT finds ``test_text`` as the observation's content."""
+    query = f"""
+    PREFIX nie: <{NIE}>
+    SELECT ?text WHERE {{
+        <{obs_uri}> nie:plainTextContent ?text .
+    }}
+    """
+    bindings = sparql_bindings(sparql_client, query)
+    assert len(bindings) >= 1, (
+        f"No SPARQL results for nie:plainTextContent on {obs_uri}"
+    )
+    text_val = bindings[0].get("text", {}).get("value", "")
+    assert test_text in text_val, (
+        f"Expected '{test_text}' in SPARQL result, got: '{text_val}'"
+    )
+
+
+def assert_decision_model_properties(
+    triples: list[dict], decision_uri: str, alternatives: list[str]
+) -> None:
+    """Assert the context/rationale/alternative predicates on a decision's triples."""
+    # zakhor:decisionContext
+    context_triples = [
+        t
+        for t in triples
+        if t["subject"] == decision_uri and t["predicate"] == f"{ZAKHOR}decisionContext"
+    ]
+    assert len(context_triples) >= 1, f"Expected zakhor:decisionContext, got: {triples}"
+
+    # zakhor:decisionRationale
+    rationale_triples = [
+        t
+        for t in triples
+        if t["subject"] == decision_uri
+        and t["predicate"] == f"{ZAKHOR}decisionRationale"
+    ]
+    assert len(rationale_triples) >= 1, (
+        f"Expected zakhor:decisionRationale, got: {triples}"
+    )
+
+    # zakhor:alternative for each alternative
+    alt_triples = [
+        t
+        for t in triples
+        if t["subject"] == decision_uri and t["predicate"] == f"{ZAKHOR}alternative"
+    ]
+    assert len(alt_triples) >= len(alternatives), (
+        f"Expected {len(alternatives)} alternative triples, "
+        f"got {len(alt_triples)}: {alt_triples}"
+    )

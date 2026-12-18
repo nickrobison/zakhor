@@ -30,6 +30,8 @@ from mcp_helpers import (
     NIE,
     RDF,
     ZAKHOR,
+    assert_decision_model_properties,
+    assert_plain_text_content_queryable,
     get_text,
     parse_json,
     record_decision,
@@ -441,35 +443,7 @@ async def test_record_decision_returns_uri_and_properties(
         f"Expected decision text in outcome, got: {outcome_triples}"
     )
 
-    # zakhor:decisionContext
-    context_triples = [
-        t
-        for t in triples
-        if t["subject"] == decision_uri and t["predicate"] == f"{ZAKHOR}decisionContext"
-    ]
-    assert len(context_triples) >= 1, f"Expected zakhor:decisionContext, got: {triples}"
-
-    # zakhor:decisionRationale
-    rationale_triples = [
-        t
-        for t in triples
-        if t["subject"] == decision_uri
-        and t["predicate"] == f"{ZAKHOR}decisionRationale"
-    ]
-    assert len(rationale_triples) >= 1, (
-        f"Expected zakhor:decisionRationale, got: {triples}"
-    )
-
-    # zakhor:alternative for each alternative
-    alt_triples = [
-        t
-        for t in triples
-        if t["subject"] == decision_uri and t["predicate"] == f"{ZAKHOR}alternative"
-    ]
-    assert len(alt_triples) >= len(DECISION_ALTERNATIVES), (
-        f"Expected {len(DECISION_ALTERNATIVES)} alternative triples, "
-        f"got {len(alt_triples)}: {alt_triples}"
-    )
+    assert_decision_model_properties(triples, decision_uri, DECISION_ALTERNATIVES)
 
 
 @pytest.mark.asyncio
@@ -594,20 +568,7 @@ async def test_sparql_observation_exists(
     )
     obs_uri = data["observation_uri"]
 
-    query = f"""
-    PREFIX nie: <{NIE}>
-    SELECT ?text WHERE {{
-        <{obs_uri}> nie:plainTextContent ?text .
-    }}
-    """
-    bindings = sparql_bindings(sparql_client, query)
-    assert len(bindings) >= 1, (
-        f"No SPARQL results for nie:plainTextContent on {obs_uri}"
-    )
-    text_val = bindings[0].get("text", {}).get("value", "")
-    assert test_text in text_val, (
-        f"Expected '{test_text}' in SPARQL result, got: '{text_val}'"
-    )
+    assert_plain_text_content_queryable(sparql_client, obs_uri, test_text)
 
 
 @sparql_endpoint_xfail

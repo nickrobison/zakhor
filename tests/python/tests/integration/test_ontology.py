@@ -32,6 +32,7 @@ from mcp_helpers import (
     RDFS,
     SKOS,
     ZAKHOR,
+    assert_plain_text_content_queryable,
     get_text,
     parse_json,
     record_decision,
@@ -316,20 +317,7 @@ async def test_sparql_observation_text_predicate(
     )
     obs_uri = data["observation_uri"]
 
-    query = f"""
-    PREFIX nie: <{NIE}>
-    SELECT ?text WHERE {{
-        <{obs_uri}> nie:plainTextContent ?text .
-    }}
-    """
-    bindings = sparql_bindings(sparql_client, query)
-    assert len(bindings) >= 1, (
-        f"No SPARQL results for nie:plainTextContent on {obs_uri}"
-    )
-    text_val = bindings[0].get("text", {}).get("value", "")
-    assert test_text in text_val, (
-        f"Expected '{test_text}' in SPARQL result, got: '{text_val}'"
-    )
+    assert_plain_text_content_queryable(sparql_client, obs_uri, test_text)
 
 
 @sparql_endpoint_xfail
