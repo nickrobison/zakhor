@@ -624,6 +624,18 @@ mod tests {
         link_to_project(&conn, entity, project.uri.as_str()).expect("link must succeed");
     }
 
+    /// Open item on #114: `belongsToProject`'s domain is `rdfs:Resource`,
+    /// so a Repository may be the subject of a `belongsToProject` link to a
+    /// Project (reuse, no new property).
+    #[test]
+    fn test_link_repository_to_project_reuses_belongs_to_project() {
+        let conn = test_store("link-repo-project");
+        let repo = create_repository(&conn, "r", None).expect("create repository");
+        let project = create_project(&conn, "p", None).expect("create project");
+        link_to_project(&conn, repo.uri.as_str(), project.uri.as_str())
+            .expect("repo->project link must succeed via reused belongsToProject");
+    }
+
     #[test]
     fn test_build_link_sparql_strips_angle_brackets() {
         let query = build_link_sparql(

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Link } from "@tanstack/react-router";
 import { SearchInput } from "@/components/shared/SearchInput";
-import { StatusBadge } from "@/components/shared/StatusBadge";
+import { StatusBadge, type StatusKind } from "@/components/shared/StatusBadge";
 import { ConfidenceIndicator } from "@/components/shared/ConfidenceIndicator";
 import { EntityTag } from "@/components/shared/EntityTag";
 import { PaginationControls } from "@/components/shared/PaginationControls";
@@ -14,12 +14,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { listDecisions, type DecisionStatus, type DecisionSort, type DecisionSummary } from "@/lib/api/decisions";
 
 const DEFAULT_LIMIT = 20;
-const STATUS_OPTIONS: DecisionStatus[] = ["active", "superseded"];
+const STATUS_OPTIONS: DecisionStatus[] = ["proposed", "accepted", "rejected", "superseded"];
 const SORT_OPTIONS: DecisionSort[] = ["created", "modified"];
 
 function normalizeStatus(value: string): DecisionStatus {
   if (STATUS_OPTIONS.includes(value as DecisionStatus)) return value as DecisionStatus;
-  return "active";
+  return "proposed";
 }
 
 function normalizeSort(value: string): DecisionSort {
@@ -32,7 +32,7 @@ export function DecisionsPage() {
   const searchParams = useSearch({ from: "/decisions" });
 
   const q = searchParams.q ?? "";
-  const status = normalizeStatus(searchParams.status ?? "active");
+  const status = normalizeStatus(searchParams.status ?? "proposed");
   const sort = normalizeSort(searchParams.sort ?? "created");
   const limit = Math.min(100, Math.max(1, searchParams.limit ?? DEFAULT_LIMIT));
   const offset = Math.max(0, searchParams.offset ?? 0);
@@ -149,7 +149,7 @@ function DecisionCard({ decision }: { decision: DecisionSummary & { confidence?:
           >
             <CardTitle>{decision.title}</CardTitle>
           </Link>
-          <StatusBadge status={decision.status as "active" | "proposed" | "superseded" | "archived" | "ok" | "warning" | "error" | "unknown"} />
+          <StatusBadge status={decision.status as StatusKind} />
         </div>
         <CardDescription className="flex items-center gap-4 mt-2">
           {decision.modified ? (

@@ -47,7 +47,7 @@ test.describe("Zakhor web UI workflows", () => {
     await page.getByRole("button", { name: "Superseded" }).click();
     await expect(page.getByText("Archive old design")).toBeVisible();
 
-    await page.getByRole("button", { name: "Active" }).click();
+    await page.getByRole("button", { name: "Proposed" }).click();
     await page.getByRole("link", { name: "Use React Flow for graph visualization" }).click();
 
     await expect(page.getByRole("heading", { name: /decision detail/i })).toBeVisible();

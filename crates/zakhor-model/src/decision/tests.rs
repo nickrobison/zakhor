@@ -21,6 +21,9 @@ fn test_create_decision_args_struct() {
         conflicts_with: vec![],
         depends_on: vec![],
         project_uri: None,
+        repository_uri: None,
+        status: "proposed".into(),
+        number: None,
     };
     assert_eq!(args.context, "Test context");
     assert_eq!(args.alternatives.len(), 2);
@@ -39,6 +42,9 @@ fn test_build_create_decision_sparql_basic() {
         conflicts_with: vec![],
         depends_on: vec![],
         project_uri: None,
+        repository_uri: None,
+        status: "proposed".into(),
+        number: None,
     };
     let sparql = build_create_decision_sparql(&args, &iri("http://zakhor/ns/decision/test-1"));
     assert!(sparql.contains("INSERT DATA"));
@@ -47,7 +53,7 @@ fn test_build_create_decision_sparql_basic() {
     assert!(sparql.contains("decisionOutcome"));
     assert!(sparql.contains("decisionRationale"));
     assert!(sparql.contains("decisionStatus"));
-    assert!(sparql.contains("active"));
+    assert!(sparql.contains("proposed"));
     assert!(sparql.contains("Alternative 1"));
 }
 
@@ -64,6 +70,9 @@ fn test_build_create_decision_with_relations() {
         conflicts_with: vec![iri("http://zakhor/ns/decision/conflict")],
         depends_on: vec![iri("http://zakhor/ns/decision/dep")],
         project_uri: Some(iri("http://zakhor/ns/project/p1")),
+        repository_uri: None,
+        status: "proposed".into(),
+        number: None,
     };
     let sparql = build_create_decision_sparql(&args, &iri("http://zakhor/ns/decision/test-2"));
     assert!(sparql.contains("supersedes"));
@@ -97,6 +106,9 @@ fn test_decision_index_text_includes_all_narrative_fields() {
         conflicts_with: vec![],
         depends_on: vec![],
         project_uri: None,
+        repository_uri: None,
+        status: "proposed".into(),
+        number: None,
     };
 
     let text = decision_index_text(&args);
@@ -128,6 +140,9 @@ fn test_decision_index_text_omits_empty_alternatives() {
         conflicts_with: vec![],
         depends_on: vec![],
         project_uri: None,
+        repository_uri: None,
+        status: "proposed".into(),
+        number: None,
     };
 
     let text = decision_index_text(&args);
@@ -153,6 +168,9 @@ fn test_decision_index_text_omits_blank_fields() {
         conflicts_with: vec![],
         depends_on: vec![],
         project_uri: None,
+        repository_uri: None,
+        status: "proposed".into(),
+        number: None,
     };
 
     let text = decision_index_text(&args);
@@ -166,4 +184,38 @@ fn test_decision_index_text_omits_blank_fields() {
         !text.contains("Rationale:"),
         "blank rationale should be omitted: {text}"
     );
+}
+
+#[test]
+fn test_build_create_decision_writes_number_and_repository_link() {
+    let args = CreateDecisionArgs {
+        context: "Ctx".into(),
+        outcome: "Out".into(),
+        alternatives: vec![],
+        rationale: "Rat".into(),
+        affects: vec![],
+        derived_from: vec![],
+        supersedes: None,
+        conflicts_with: vec![],
+        depends_on: vec![],
+        project_uri: None,
+        repository_uri: Some(iri("http://zakhor/ns/repository/r1")),
+        status: "proposed".into(),
+        number: Some(7),
+    };
+    let sparql = build_create_decision_sparql(&args, &iri("http://zakhor/ns/decision/d1"));
+    assert!(sparql.contains("decisionNumber"));
+    assert!(sparql.contains("\"7\"^^<http://www.w3.org/2001/XMLSchema#integer>"));
+    assert!(sparql.contains("belongsToRepository"));
+}
+
+#[test]
+fn test_validate_transition_map() {
+    assert!(DecisionModel::validate_transition("proposed", "accepted").is_ok());
+    assert!(DecisionModel::validate_transition("proposed", "rejected").is_ok());
+    assert!(DecisionModel::validate_transition("proposed", "superseded").is_ok());
+    assert!(DecisionModel::validate_transition("accepted", "superseded").is_ok());
+    assert!(DecisionModel::validate_transition("rejected", "accepted").is_err());
+    assert!(DecisionModel::validate_transition("superseded", "accepted").is_err());
+    assert!(DecisionModel::validate_transition("accepted", "proposed").is_err());
 }

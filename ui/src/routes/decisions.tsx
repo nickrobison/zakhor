@@ -6,7 +6,7 @@ import { z } from "zod";
 // instead of failing navigation with a ZodError.
 const searchParamsSchema = z.object({
   q: z.string().optional(),
-  status: z.enum(["active", "superseded"]).optional().catch(undefined),
+  status: z.enum(["proposed", "accepted", "rejected", "superseded"]).optional().catch(undefined),
   sort: z.enum(["created", "modified"]).optional().catch(undefined),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),

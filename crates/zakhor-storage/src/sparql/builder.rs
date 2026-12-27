@@ -87,6 +87,23 @@ impl SparqlBuilder {
         )
     }
 
+    /// Build a `DELETE { <s> <p> ?old } INSERT { <s> <p> ?new } WHERE
+    /// { <s> <p> ?old . BIND(?old + 1 AS ?new) }` query — an atomic
+    /// integer increment on a bound subject, generalizing the
+    /// `nie:plainTextContent` replace used by `delete_insert_where`.
+    pub fn delete_insert_where_increment(subject: &str, predicate_iri: &str) -> String {
+        format!(
+            "{}DELETE {{\n <{}> <{}> ?old .\n}}\nINSERT {{\n <{}> <{}> ?new .\n}}\nWHERE {{\n <{}> <{}> ?old .\n             BIND(?old + 1 AS ?new) .\n}}",
+            prefix_declarations(),
+            subject,
+            predicate_iri,
+            subject,
+            predicate_iri,
+            subject,
+            predicate_iri,
+        )
+    }
+
     /// Build an `INSERT DATA { … }` query with arbitrary triple content.
     ///
     /// `triples` is a raw triple-pattern fragment (prefixed names are resolved
