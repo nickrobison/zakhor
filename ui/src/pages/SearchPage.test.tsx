@@ -6,9 +6,9 @@ import { SearchPage } from "@/pages/SearchPage";
 const mocks = vi.hoisted(() => ({
   searchHybrid: vi.fn().mockResolvedValue({
     results: [
-      { id: "urn:zakhor:decision:react-flow", score: 0.82 },
-      { id: "urn:zakhor:entity:react-flow", score: 0.74 },
-      { id: "urn:zakhor:observation:react-flow", score: 0.69 },
+      { id: "urn:zakhor:decision:react-flow", score: 0.82, kind: "decision" },
+      { id: "urn:zakhor:entity:react-flow", score: 0.74, kind: null },
+      { id: "urn:zakhor:observation:react-flow", score: 0.69, kind: "observation" },
     ],
     count: 3,
   }),

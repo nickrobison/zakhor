@@ -116,6 +116,8 @@ const OPENAPI_JSON: &str = r##"{
           { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
           { "name": "status", "in": "query", "required": false, "schema": { "type": "string" } },
           { "name": "sort", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "repository_uri", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "project_uri", "in": "query", "required": false, "schema": { "type": "string" } },
           { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "format": "uint32", "default": 20 } },
           { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer", "format": "uint32", "default": 0 } }
         ],
@@ -182,6 +184,73 @@ const OPENAPI_JSON: &str = r##"{
           },
           "400": {
             "description": "Invalid decision id",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorBody" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories": {
+      "get": {
+        "operationId": "listRepositories",
+        "responses": {
+          "200": {
+            "description": "Repository list",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RepositoryListResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{id}/decisions": {
+      "get": {
+        "operationId": "getRepositoryDecisions",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Decisions recorded against this repository",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DecisionListResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid repository id",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorBody" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/decisions": {
+      "get": {
+        "operationId": "getProjectDecisions",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Decisions linked to this project",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DecisionListResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid project id",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/ErrorBody" }
@@ -506,7 +575,8 @@ const OPENAPI_JSON: &str = r##"{
         "required": ["id", "score"],
         "properties": {
           "id": { "type": "string" },
-          "score": { "type": "number", "format": "double" }
+          "score": { "type": "number", "format": "double" },
+          "kind": { "type": "string", "enum": ["observation", "decision"], "nullable": true }
         }
       },
       "SearchHybridResponse": {
@@ -543,7 +613,9 @@ const OPENAPI_JSON: &str = r##"{
           "title": { "type": "string" },
           "status": { "type": "string" },
           "created": { "type": "string", "format": "date-time", "nullable": true },
-          "modified": { "type": "string", "format": "date-time", "nullable": true }
+          "modified": { "type": "string", "format": "date-time", "nullable": true },
+          "number": { "type": "integer", "format": "uint32", "minimum": 0, "nullable": true },
+          "code": { "type": "string", "nullable": true }
         }
       },
       "DecisionListResponse": {
@@ -570,7 +642,15 @@ const OPENAPI_JSON: &str = r##"{
           "alternatives": { "type": "array", "items": { "type": "string" } },
           "evidence": { "type": "array", "items": { "$ref": "#/components/schemas/EvidenceItem" } },
           "entities": { "type": "array", "items": { "$ref": "#/components/schemas/EntityRef" } },
-          "related_decision_ids": { "type": "array", "items": { "type": "string" } }
+          "related_decision_ids": { "type": "array", "items": { "type": "string" } },
+          "number": { "type": "integer", "format": "uint32", "minimum": 0, "nullable": true },
+          "code": { "type": "string", "nullable": true },
+          "repository_uri": { "type": "string", "nullable": true },
+          "project_uri": { "type": "string", "nullable": true },
+          "supersedes": { "type": "array", "items": { "type": "string" } },
+          "superseded_by": { "type": "array", "items": { "type": "string" } },
+          "conflicts_with": { "type": "array", "items": { "type": "string" } },
+          "depends_on": { "type": "array", "items": { "type": "string" } }
         }
       },
       "EvidenceItem": {
@@ -595,6 +675,22 @@ const OPENAPI_JSON: &str = r##"{
         "required": ["chain", "count"],
         "properties": {
           "chain": { "type": "array", "items": { "$ref": "#/components/schemas/ProvenanceItem" } },
+          "count": { "type": "integer", "format": "uint", "minimum": 0 }
+        }
+      },
+      "RepositoryItem": {
+        "type": "object",
+        "required": ["uri", "label"],
+        "properties": {
+          "uri": { "type": "string" },
+          "label": { "type": "string" }
+        }
+      },
+      "RepositoryListResponse": {
+        "type": "object",
+        "required": ["repositories", "count"],
+        "properties": {
+          "repositories": { "type": "array", "items": { "$ref": "#/components/schemas/RepositoryItem" } },
           "count": { "type": "integer", "format": "uint", "minimum": 0 }
         }
       },

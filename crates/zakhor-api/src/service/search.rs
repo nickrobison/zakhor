@@ -71,6 +71,7 @@ pub fn search(
             id: doc.id,
             score: doc.score,
             text: doc.text,
+            kind: doc.kind,
         })
         .collect::<Vec<_>>();
     let count = results.len() as u64;

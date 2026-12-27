@@ -265,6 +265,7 @@ pub fn rank_search_results(
             id: doc.id,
             score: doc.score * boost,
             text: doc.text,
+            kind: doc.kind,
         });
     }
 

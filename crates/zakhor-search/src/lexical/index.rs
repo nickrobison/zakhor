@@ -17,16 +17,18 @@ use zakhor_common::error::{ZakhorError, ZakhorResult};
 
 /// Lexical BM25 search index backed by Tantivy.
 ///
-/// Wraps a Tantivy index with three fields:
+/// Wraps a Tantivy index with four fields:
 /// - `id`: STRING + STORED (not tokenized, retrievable)
 /// - `text`: TEXT + STORED (tokenized for BM25, retrievable)
 /// - `entity_refs`: STRING + STORED (comma-separated entity URIs)
+/// - `kind`: STRING + STORED (document type: observation/decision)
 pub struct LexicalIndex {
     index: Index,
     index_path: PathBuf,
     id_field: Field,
     text_field: Field,
     entity_refs_field: Field,
+    kind_field: Field,
 }
 
 impl LexicalIndex {
@@ -37,7 +39,7 @@ impl LexicalIndex {
     ///
     /// Bumped when the field set or field types change; a mismatch triggers
     /// index recreation (the index is a derived projection of Tracker).
-    const SCHEMA_VERSION: &'static str = "1";
+    const SCHEMA_VERSION: &'static str = "2";
 }
 
 impl std::fmt::Debug for LexicalIndex {
@@ -55,6 +57,7 @@ impl LexicalIndex {
         builder.add_text_field("id", STRING | STORED);
         builder.add_text_field("text", TEXT | STORED);
         builder.add_text_field("entity_refs", STRING | STORED);
+        builder.add_text_field("kind", STRING | STORED);
         builder.build()
     }
 
@@ -118,6 +121,9 @@ impl LexicalIndex {
         let entity_refs_field = schema
             .get_field("entity_refs")
             .map_err(|e| ZakhorError::Internal(format!("Schema missing entity_refs field: {e}")))?;
+        let kind_field = schema
+            .get_field("kind")
+            .map_err(|e| ZakhorError::Internal(format!("Schema missing kind field: {e}")))?;
 
         Ok(Self {
             index,
@@ -125,6 +131,7 @@ impl LexicalIndex {
             id_field,
             text_field,
             entity_refs_field,
+            kind_field,
         })
     }
 
@@ -134,7 +141,13 @@ impl LexicalIndex {
     /// The document is immediately committed so it becomes visible to
     /// subsequent searches. `entity_refs` is stored as a comma-separated
     /// string of entity URIs.
-    pub fn add(&self, id: &str, text: &str, entity_refs: &[String]) -> ZakhorResult<()> {
+    pub fn add(
+        &self,
+        id: &str,
+        text: &str,
+        entity_refs: &[String],
+        kind: &str,
+    ) -> ZakhorResult<()> {
         let mut writer: IndexWriter = self
             .index
             .writer(50_000_000)
@@ -146,6 +159,7 @@ impl LexicalIndex {
             self.id_field => id,
             self.text_field => text,
             self.entity_refs_field => refs,
+            self.kind_field => kind,
         ))?;
         writer
             .commit()
@@ -209,14 +223,52 @@ impl LexicalIndex {
                 .unwrap_or("")
                 .to_string();
 
+            let kind = tantivy_doc
+                .get_first(self.kind_field)
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+
             results.push(ScoredDoc {
                 id,
                 score: score.into(),
                 text,
+                kind,
             });
         }
 
         Ok(results)
+    }
+
+    /// The stored `kind` for one document id, if the doc is in the index.
+    ///
+    /// The fusion layer uses this to type semantic-only hits, which cannot
+    /// know their own kind.
+    pub fn kind_of(&self, id: &str) -> ZakhorResult<Option<String>> {
+        let reader = self
+            .index
+            .reader()
+            .map_err(|e| ZakhorError::Internal(format!("Failed to create reader: {e}")))?;
+        reader
+            .reload()
+            .map_err(|e| ZakhorError::Internal(format!("Failed to reload reader: {e}")))?;
+        let searcher = reader.searcher();
+
+        let query_parser = QueryParser::for_index(&self.index, vec![self.id_field]);
+        let query = query_parser
+            .parse_query(id)
+            .map_err(|e| ZakhorError::Internal(format!("Failed to parse query: {e}")))?;
+
+        let top_docs = searcher
+            .search(&query, &TopDocs::with_limit(1))
+            .map_err(|e| ZakhorError::Internal(format!("Search failed: {e}")))?;
+
+        Ok(top_docs.first().and_then(|(_, doc_address)| {
+            let tantivy_doc = searcher.doc::<TantivyDocument>(*doc_address).ok()?;
+            tantivy_doc
+                .get_first(self.kind_field)
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        }))
     }
 
     /// Number of documents currently in the index.
@@ -258,6 +310,7 @@ impl LexicalIndex {
                 self.id_field => doc.id,
                 self.text_field => doc.text,
                 self.entity_refs_field => "",
+                self.kind_field => doc.kind.as_str(),
             ))?;
         }
 

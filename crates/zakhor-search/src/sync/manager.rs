@@ -229,8 +229,25 @@ impl IndexSyncManager {
         text: &str,
         entity_refs: &[String],
     ) -> ZakhorResult<()> {
+        self.sync_document(id, text, entity_refs, crate::rebuild::DocKind::Observation)
+    }
+
+    /// Incremental sync for one decision: both indexes, tagged as a
+    /// `decision` doc so search can return typed decision cards (#116).
+    pub fn sync_decision(&self, id: &str, text: &str) -> ZakhorResult<()> {
+        self.sync_document(id, text, &[], crate::rebuild::DocKind::Decision)
+    }
+
+    /// Shared incremental sync body: one doc into both indexes with a kind.
+    fn sync_document(
+        &self,
+        id: &str,
+        text: &str,
+        entity_refs: &[String],
+        kind: crate::rebuild::DocKind,
+    ) -> ZakhorResult<()> {
         // Lexical add — &self, no mutex
-        self.lexical.add(id, text, entity_refs)?;
+        self.lexical.add(id, text, entity_refs, kind.as_str())?;
 
         // Semantic add — lazy-init the model on first call
         if self.embedding_enabled {

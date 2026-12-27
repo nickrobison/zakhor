@@ -8,6 +8,7 @@ export type SearchMode = z.infer<typeof searchModeSchema>;
 export const searchResultSchema = z.object({
   id: z.string(),
   score: z.number(),
+  kind: z.enum(["observation", "decision"]).nullable().optional(),
 });
 
 export const searchResponseSchema = z.object({

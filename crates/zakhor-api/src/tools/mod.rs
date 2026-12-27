@@ -1,4 +1,5 @@
 mod admin;
+mod decision_read_tools;
 mod extract_and_store;
 mod project_tools;
 mod query_entities;
@@ -25,6 +26,7 @@ pub(crate) fn tool_router() -> ToolRouter<MemoryHandler> {
         + MemoryHandler::tool_router_traverse_graph()
         + MemoryHandler::tool_router_search_hybrid()
         + MemoryHandler::tool_router_record_decision()
+        + MemoryHandler::tool_router_decision_read_tools()
         + MemoryHandler::tool_router_rebuild_indexes()
         + MemoryHandler::tool_router_project_tools()
         + MemoryHandler::tool_router_repository_tools()
@@ -117,7 +119,12 @@ pub fn hybrid_search(
         .into_iter()
         .map(|(id, score)| {
             let text = texts.remove(&id).unwrap_or_default();
-            ScoredDoc { id, score, text }
+            ScoredDoc {
+                id,
+                score,
+                text,
+                kind: None,
+            }
         })
         .collect();
     sorted.sort_by(|a, b| {
@@ -126,6 +133,15 @@ pub fn hybrid_search(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     sorted.truncate(limit);
+
+    // Semantic hits cannot know their own kind; the lexical index carries it
+    // for every doc it indexed, so type the untyped hits from there.
+    for doc in &mut sorted {
+        if doc.kind.is_none() {
+            doc.kind = mgr.lexical.kind_of(&doc.id).ok().flatten();
+        }
+    }
+
     Ok(sorted)
 }
 
@@ -274,6 +290,8 @@ mod tests {
             "link_to_project",
             "create_repository",
             "link_to_repository",
+            "list_decisions",
+            "get_decision",
         ] {
             assert!(router.has_route(name), "tool router should register {name}");
         }

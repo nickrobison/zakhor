@@ -10,6 +10,20 @@ pub mod decision_status {
     pub const SUPERSEDED: &str = "superseded";
 }
 
+/// Every decision status that can exist in the store after the legacy
+/// migration (`active` backfills to `accepted`, then the value is rejected).
+pub const DECISION_STATUSES: [&str; 4] = [
+    decision_status::PROPOSED,
+    decision_status::ACCEPTED,
+    decision_status::REJECTED,
+    decision_status::SUPERSEDED,
+];
+
+/// Whether `status` names a real decision status.
+pub fn is_valid_decision_status(status: &str) -> bool {
+    DECISION_STATUSES.contains(&status)
+}
+
 /// Lifecycle transition map: `proposed -> {accepted, rejected, superseded}`;
 /// `accepted -> {superseded}`; `rejected` and `superseded` are terminal.
 pub fn allowed_decision_transitions(from: &str) -> &'static [&'static str] {

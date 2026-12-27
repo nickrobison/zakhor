@@ -120,6 +120,7 @@ async def record_decision(
     decision: str,
     alternatives: list[str],
     rationale: str,
+    repository_uri: str | None = None,
 ) -> dict:
     """Record a decision and return the tool's parsed JSON payload."""
     return await call_tool(
@@ -130,6 +131,7 @@ async def record_decision(
             "decision": decision,
             "alternatives": alternatives,
             "rationale": rationale,
+            "repository_uri": repository_uri,
         },
     )
 

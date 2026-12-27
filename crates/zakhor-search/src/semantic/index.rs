@@ -37,6 +37,7 @@ pub(crate) fn rank_by_similarity(
             id: id.clone(),
             score: cosine_similarity(query_vec, vec),
             text: text.clone(),
+            kind: None,
         })
         .collect();
 

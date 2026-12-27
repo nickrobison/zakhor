@@ -227,6 +227,7 @@ impl ToolCallIndex {
                 id,
                 score: score.into(),
                 text: String::new(),
+                kind: None,
             });
         }
 

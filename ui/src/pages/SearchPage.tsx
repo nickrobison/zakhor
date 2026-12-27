@@ -97,7 +97,7 @@ function SearchPageContent() {
   const filteredResults = useMemo<SearchResponse["results"]>(() => {
     const results = search.data?.results ?? [];
     if (activeTab === "all") return results;
-    return results.filter((result) => inferResultType(result.id) === activeTab);
+    return results.filter((result) => resultTypeOf(result) === activeTab);
   }, [activeTab, search.data?.results]);
 
   const pageCount = Math.max(1, Math.ceil(filteredResults.length / PAGE_SIZE));
@@ -282,7 +282,7 @@ function EmptyResults({ query }: { query: string }) {
 }
 
 function SearchResultCard({ result }: { result: SearchResponse["results"][number] }) {
-  const type = inferResultType(result.id);
+  const type = resultTypeOf(result);
 
   return (
     <article className="rounded-md border p-4 transition-colors hover:bg-accent">
@@ -296,6 +296,13 @@ function SearchResultCard({ result }: { result: SearchResponse["results"][number
       </div>
     </article>
   );
+}
+
+/// The index tags every doc with its kind; no string guessing on the id.
+function resultTypeOf(result: SearchResponse["results"][number]): SearchResultType {
+  if (result.kind === "decision") return "decisions";
+  if (result.kind === "observation") return "observations";
+  return "unknown";
 }
 
 function ResultTypeBadge({ type }: { type: SearchResultType }) {
@@ -319,15 +326,6 @@ function Pagination({ currentPage, pageCount, onPageChange }: { currentPage: num
       </Button>
     </div>
   );
-}
-
-function inferResultType(id: string): SearchResultType {
-  const normalized = id.toLowerCase();
-
-  if (normalized.includes("decision") || normalized.includes("outcome")) return "decisions";
-  if (normalized.includes("entity") || normalized.includes("component") || normalized.includes("technology")) return "entities";
-  if (normalized.includes("observation") || normalized.includes("informationelement")) return "observations";
-  return "unknown";
 }
 
 function resultTypeLabel(type: SearchResultType) {
