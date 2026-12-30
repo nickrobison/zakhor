@@ -1,7 +1,7 @@
 //! Integration tests for per-repository decision numbering (#115).
 
 use gio::Cancellable;
-use tracker::prelude::{SparqlConnectionExtManual, SparqlCursorExtManual};
+use tracker::prelude::SparqlConnectionExtManual;
 use zakhor_api::service::{CreateDecisionInput, ServiceError, record_decision};
 use zakhor_test_util::test_store;
 
