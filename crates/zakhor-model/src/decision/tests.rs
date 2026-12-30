@@ -72,7 +72,10 @@ fn test_build_create_decision_with_relations() {
         status: "proposed".into(),
     };
     let sparql = build_create_decision_sparql(&args, &iri("http://zakhor/ns/decision/test-2"));
-    assert!(sparql.contains("supersedes"));
+    assert!(
+        !sparql.contains("supersedes"),
+        "supersedes edge is added only after the transition succeeds"
+    );
     assert!(sparql.contains("conflictsWith"));
     assert!(sparql.contains("dependsOn"));
     assert!(sparql.contains("belongsToProject"));
@@ -248,6 +251,7 @@ fn conditional_transition_rejects_stale_source_status() {
         "proposed",
         "accepted",
         false,
+        None,
     )
     .expect_err("stale proposed -> accepted transition must conflict");
     assert!(err.contains("status transition conflict"), "{err}");

@@ -19,7 +19,7 @@ const SORT_OPTIONS: DecisionSort[] = ["created", "modified"];
 
 function normalizeStatus(value: string): DecisionStatus {
   if (STATUS_OPTIONS.includes(value as DecisionStatus)) return value as DecisionStatus;
-  return "proposed";
+  return "accepted";
 }
 
 function normalizeSort(value: string): DecisionSort {
@@ -32,7 +32,7 @@ export function DecisionsPage() {
   const searchParams = useSearch({ from: "/decisions" });
 
   const q = searchParams.q ?? "";
-  const status = normalizeStatus(searchParams.status ?? "proposed");
+  const status = normalizeStatus(searchParams.status ?? "accepted");
   const sort = normalizeSort(searchParams.sort ?? "created");
   const limit = Math.min(100, Math.max(1, searchParams.limit ?? DEFAULT_LIMIT));
   const offset = Math.max(0, searchParams.offset ?? 0);

@@ -188,6 +188,35 @@ fn uri_exists(conn: &SparqlConnection, uri: &str) -> bool {
     }
 }
 
+/// Whether `uri` carries `rdf:type <class_iri>` in the graph.
+fn node_has_type(conn: &SparqlConnection, uri: &str, class_iri: &str) -> Result<bool, String> {
+    let sparql = format!(
+        "{}SELECT ?type WHERE {{ <{}> rdf:type ?type . }}",
+        prefix_declarations(),
+        uri,
+    );
+    let cursor = conn
+        .query(&sparql, None::<&Cancellable>)
+        .map_err(|e| format!("Type lookup failed: {e}"))?;
+    let mut found = false;
+    while cursor
+        .next(None::<&Cancellable>)
+        .map_err(|e| format!("Type lookup cursor error: {e}"))?
+    {
+        if cursor.string(0).map(|s| s.to_string()).as_deref() == Some(class_iri) {
+            found = true;
+        }
+    }
+    Ok(found)
+}
+
+/// Whether `repository_uri` names a stored `zakhor:Repository`.
+pub fn repository_exists(conn: &SparqlConnection, repository_uri: &str) -> Result<bool, String> {
+    validate_iri(repository_uri)
+        .map_err(|e| format!("Invalid repository URI '{repository_uri}': {e}"))?;
+    node_has_type(conn, repository_uri, vocab::repository_iri().as_str())
+}
+
 /// Pick an unused URI under `prefix` for a node called `name`.
 ///
 /// The plain slug is preferred so URIs stay human-readable and derivable. Only
@@ -352,6 +381,13 @@ pub fn link_to_repository(
     repository_uri: &str,
 ) -> Result<(), String> {
     require_existing_subject(conn, entity_uri, "a repository")?;
+    if node_has_type(conn, entity_uri, vocab::decision_iri().as_str())? {
+        return Err(format!(
+            "Cannot link decision {entity_uri} to repository {repository_uri} after creation: \
+             decisions receive an ADR number when created with repository_uri. \
+             Record the decision again with repository_uri={repository_uri}."
+        ));
+    }
     let sparql = build_link_sparql(
         vocab::belongs_to_repository_iri().as_str(),
         entity_uri,
@@ -622,6 +658,42 @@ mod tests {
         .expect("insert entity");
 
         link_to_project(&conn, entity, project.uri.as_str()).expect("link must succeed");
+    }
+
+    #[test]
+    fn test_late_decision_link_to_repository_is_rejected() {
+        let conn = test_store("link-decision-repo");
+        let repo = create_repository(&conn, "late-link", None).expect("create repository");
+        let decision = "http://zakhor/ns/decision/late-link";
+        conn.update(
+            format!(
+                "PREFIX zakhor: <http://zakhor/ns/> \
+                 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> \
+                 INSERT DATA {{ <{decision}> rdf:type zakhor:Decision . }}"
+            )
+            .as_str(),
+            None::<&Cancellable>,
+        )
+        .expect("insert decision node");
+
+        let err = link_to_repository(&conn, decision, repo.uri.as_str())
+            .expect_err("late decision links must be rejected");
+        assert!(
+            err.contains("repository_uri"),
+            "error must explain repository_uri is required at creation, got: {err}"
+        );
+
+        let query = format!(
+            "PREFIX zakhor: <http://zakhor/ns/> \
+             SELECT ?repo WHERE {{ <{decision}> zakhor:belongsToRepository ?repo . }}"
+        );
+        let cursor = conn
+            .query(&query, None::<&Cancellable>)
+            .expect("link check query");
+        assert!(
+            !cursor.next(None::<&Cancellable>).expect("cursor next"),
+            "rejected link must not be persisted"
+        );
     }
 
     /// Open item on #114: `belongsToProject`'s domain is `rdfs:Resource`,

@@ -266,6 +266,18 @@ fn create_with_failing_supersede_keeps_decision_and_reports_warning() {
         status_of(&conn, bogus.as_str()).is_none(),
         "the non-decision target must not be modified"
     );
+    let edges = ask(
+        &conn,
+        &format!(
+            "PREFIX zakhor: <http://zakhor/ns/> \
+             SELECT ?o WHERE {{ <{}> zakhor:supersedes ?o . }}",
+            result.decision_uri.as_str()
+        ),
+    );
+    assert!(
+        edges.is_empty(),
+        "a failed supersede must not persist the edge, got {edges:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -547,6 +559,18 @@ fn supersede_rejects_terminal_rejected_decisions() {
     assert_eq!(
         status_of(&conn, d.decision_uri.as_str()).as_deref(),
         Some("rejected")
+    );
+    let edges = ask(
+        &conn,
+        &format!(
+            "PREFIX zakhor: <http://zakhor/ns/> \
+             SELECT ?o WHERE {{ <{}> zakhor:supersedes ?o . }}",
+            replacement.decision_uri.as_str()
+        ),
+    );
+    assert!(
+        edges.is_empty(),
+        "create must not persist a supersedes edge when the target is rejected, got {edges:?}"
     );
 }
 

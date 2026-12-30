@@ -21,7 +21,7 @@ vi.mock("@/lib/api/decisions", () => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
-  useSearch: () => ({ q: "", status: "proposed", sort: "created", limit: 20, offset: 0 }),
+  useSearch: () => ({ q: "", status: "accepted", sort: "created", limit: 20, offset: 0 }),
   useParams: () => ({ decisionId: "decision-1" }),
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params?: { decisionId?: string; entityId?: string } }) =>
     params?.decisionId || params?.entityId ? (
@@ -109,7 +109,7 @@ describe("DecisionsPage", () => {
     await waitFor(() => {
       expect(mocks.listDecisions).toHaveBeenCalledWith({
         q: "",
-        status: "proposed",
+        status: "accepted",
         sort: "created",
         limit: 20,
         offset: 0,
@@ -137,7 +137,7 @@ describe("DecisionsPage", () => {
     renderDecisionsPage();
 
     await waitFor(() => {
-      expect(screen.getAllByText("proposed").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("accepted").length).toBeGreaterThan(0);
       expect(screen.getByText("superseded")).toBeInTheDocument();
     });
   });

@@ -9,7 +9,7 @@ export const mockDecisionsList: DecisionsResponse = {
     {
       id: "decision-1",
       title: "Use React Flow for graph visualization",
-      status: "proposed",
+      status: "accepted",
       created: "2024-01-15T00:00:00.000Z",
       modified: "2024-06-01T00:00:00.000Z",
       confidence: 85,
@@ -19,7 +19,7 @@ export const mockDecisionsList: DecisionsResponse = {
     {
       id: "decision-2",
       title: "Keep API REST-only for web UI",
-      status: "proposed",
+      status: "accepted",
       created: "2024-02-01T00:00:00.000Z",
       modified: "2024-06-02T00:00:00.000Z",
       confidence: 92,
@@ -44,7 +44,7 @@ export const mockDecisionsList: DecisionsResponse = {
 export const mockDetailDecision: DecisionDetail = {
   id: "decision-1",
   title: "Use React Flow for graph visualization",
-  status: "proposed",
+  status: "accepted",
   created: "2024-01-15T00:00:00.000Z",
   modified: "2024-06-01T00:00:00.000Z",
   confidence: 85,

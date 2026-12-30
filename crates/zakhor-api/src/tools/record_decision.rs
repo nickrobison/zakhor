@@ -129,6 +129,8 @@ fn to_record_decision_response(
 ) -> RecordDecisionResponse {
     RecordDecisionResponse {
         decision_uri: outcome.decision_uri,
+        number: outcome.number,
+        code: outcome.code,
         warning: outcome.warning,
         index_synced,
     }

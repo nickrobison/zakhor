@@ -24,6 +24,10 @@ pub struct CreateDecisionInput {
 #[derive(Debug)]
 pub struct DecisionOutcome {
     pub decision_uri: Iri<String>,
+    /// Per-repository ADR number, present when created with a repository.
+    pub number: Option<u32>,
+    /// Human-readable code derived from the repository slug and number.
+    pub code: Option<String>,
     pub warning: Option<String>,
 }
 
@@ -43,8 +47,25 @@ pub fn record_decision(
     let project_uri = parse_project_uri(args.project_uri.as_deref())?;
     let repository_uri = parse_repository_uri(args.repository_uri.as_deref())?;
     let status = parse_status(args.status.as_deref())?;
+    if let Some(repo) = &repository_uri {
+        match crate::project::repository_exists(conn, repo.as_str()) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(ServiceError::bad_request(format!(
+                    "repository {} does not exist; create it first with create_repository and pass its repository_uri",
+                    repo.as_str()
+                )));
+            }
+            Err(e) => {
+                return Err(ServiceError::internal(format!(
+                    "Repository lookup failed: {e}"
+                )));
+            }
+        }
+    }
 
     let supersedes = parse_supersedes_uri(args.supersedes.as_deref())?;
+    let repository_for_code = repository_uri.as_ref().map(|uri| uri.as_str().to_string());
 
     let decision_args = zakhor_model::decision::CreateDecisionArgs {
         context: args.context.clone(),
@@ -64,10 +85,27 @@ pub fn record_decision(
     let create_result = zakhor_model::decision::DecisionModel::create(conn, decision_args)
         .map_err(|e| ServiceError::internal(format!("Failed to record decision: {e}")))?;
 
+    let number = create_result.number;
+    let code = repository_for_code
+        .as_deref()
+        .zip(number)
+        .and_then(|(repo, number)| decision_code(repo, number));
+
     Ok(DecisionOutcome {
         decision_uri: create_result.decision_uri,
+        number,
+        code,
         warning: create_result.supersedes_warning,
     })
+}
+
+/// Derive the human-readable decision code from a repository URI and number.
+fn decision_code(repository_uri: &str, number: u32) -> Option<String> {
+    let without_scheme = repository_uri.split_once("://")?.1;
+    let path = &without_scheme[without_scheme.find('/')?..];
+    let path = path.split(['#', '?']).next().unwrap_or(path);
+    let slug = path.rsplit('/').find(|segment| !segment.is_empty())?;
+    Some(format!("{slug}-{number:04}"))
 }
 
 fn parse_iris(values: &[String], field: &str) -> ServiceResult<Vec<Iri<String>>> {
