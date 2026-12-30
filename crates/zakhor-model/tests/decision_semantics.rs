@@ -39,7 +39,6 @@ fn args(context: &str) -> CreateDecisionArgs {
         project_uri: None,
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     }
 }
 
@@ -506,5 +505,82 @@ fn transition_status_enforces_lifecycle_map() {
     assert_eq!(
         status_of(&conn, e.decision_uri.as_str()).as_deref(),
         Some("rejected")
+    );
+}
+
+#[test]
+fn supersede_rejects_terminal_rejected_decisions() {
+    let conn = test_store("supersede-terminal");
+    let d = DecisionModel::create(&conn, args("terminal")).expect("create");
+    DecisionModel::transition_status(&conn, &d.decision_uri, "rejected").expect("reject");
+
+    let err = DecisionModel::supersede(&conn, &d.decision_uri)
+        .expect_err("rejected is terminal and cannot be superseded");
+    assert!(
+        err.contains("invalid transition rejected -> superseded"),
+        "unexpected error: {err}"
+    );
+    assert_eq!(
+        status_of(&conn, d.decision_uri.as_str()).as_deref(),
+        Some("rejected")
+    );
+    assert!(
+        tombstone_of(&conn, d.decision_uri.as_str()).is_none(),
+        "failed supersede must not write a tombstone"
+    );
+
+    let replacement = DecisionModel::create(
+        &conn,
+        CreateDecisionArgs {
+            supersedes: Some(d.decision_uri.clone()),
+            ..args("replacement")
+        },
+    )
+    .expect("replacement decision is still durable");
+    let warning = replacement
+        .supersedes_warning
+        .expect("create(supersedes) must surface the rejected transition");
+    assert!(
+        warning.contains("invalid transition rejected -> superseded"),
+        "unexpected warning: {warning}"
+    );
+    assert_eq!(
+        status_of(&conn, d.decision_uri.as_str()).as_deref(),
+        Some("rejected")
+    );
+}
+
+#[test]
+fn concurrent_transitions_cannot_overwrite_terminal_state() {
+    let conn = test_store("transition-race");
+    let d = DecisionModel::create(&conn, args("race")).expect("create");
+    let barrier = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|scope| {
+        let barrier = &barrier;
+        let conn = &conn;
+        let uri = &d.decision_uri;
+        let accepted = scope.spawn(move || {
+            barrier.wait();
+            DecisionModel::transition_status(conn, uri, "accepted")
+        });
+        let rejected = scope.spawn(move || {
+            barrier.wait();
+            DecisionModel::transition_status(conn, uri, "rejected")
+        });
+        vec![
+            accepted.join().expect("accepted worker"),
+            rejected.join().expect("rejected worker"),
+        ]
+    });
+
+    let successes = results.iter().filter(|result| result.is_ok()).count();
+    assert_eq!(
+        successes, 1,
+        "exactly one competing transition may win: {results:?}"
+    );
+    let final_status = status_of(&conn, d.decision_uri.as_str()).expect("final status");
+    assert!(
+        final_status == "accepted" || final_status == "rejected",
+        "unexpected final status: {final_status}"
     );
 }

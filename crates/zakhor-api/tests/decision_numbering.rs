@@ -91,3 +91,48 @@ fn record_decision_without_repository_has_no_number() {
         "decision without repository must have no number"
     );
 }
+
+#[test]
+fn concurrent_records_allocate_unique_sequential_numbers() {
+    const THREADS: usize = 8;
+    let conn = test_store("numbering-concurrent");
+    let repo = "http://zakhor/ns/repository/concurrent-repo".to_string();
+    conn.update(
+        &format!(
+            "PREFIX zakhor: <http://zakhor/ns/> INSERT DATA {{ <{}> rdf:type <{}> . }}",
+            repo, "http://zakhor/ns/Repository"
+        ),
+        None::<&Cancellable>,
+    )
+    .expect("insert repository node");
+
+    let barrier = std::sync::Barrier::new(THREADS);
+    let outcomes = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..THREADS)
+            .map(|i| {
+                let repo = repo.clone();
+                let barrier = &barrier;
+                let conn = &conn;
+                scope.spawn(move || {
+                    barrier.wait();
+                    let mut args = input(Some(&repo));
+                    args.context = format!("Concurrent context {i}");
+                    args.outcome = format!("Concurrent outcome {i}");
+                    record_decision(conn, &args).expect("concurrent record")
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("worker"))
+            .collect::<Vec<_>>()
+    });
+
+    let mut numbers: Vec<u64> = outcomes
+        .iter()
+        .map(|outcome| decision_number(&conn, outcome.decision_uri.as_str()))
+        .collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, (1..=THREADS as u64).collect::<Vec<_>>());
+    assert_eq!(repository_counter(&conn, &repo), THREADS as u64);
+}

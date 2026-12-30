@@ -6,9 +6,6 @@ use zakhor_common::vocab;
 use zakhor_storage::schema;
 use zakhor_storage::sparql::{self as storage_sparql, Prefix};
 
-/// `xsd:integer` IRI for typed numeric literals in generated SPARQL.
-const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
-
 /// Arguments for creating a new Decision directly (no Candidate/Proposed).
 #[derive(Clone, Debug)]
 pub struct CreateDecisionArgs {
@@ -37,9 +34,6 @@ pub struct CreateDecisionArgs {
     /// Initial status: [`vocab::decision_status::PROPOSED`] or
     /// [`vocab::decision_status::ACCEPTED`].
     pub status: String,
-    /// Per-repository decision number, assigned by the service layer when
-    /// `repository_uri` is present.
-    pub number: Option<u32>,
 }
 
 /// Result of creating a Decision.
@@ -71,16 +65,16 @@ pub fn decision_index_text(args: &CreateDecisionArgs) -> String {
 
 /// The direct Decision model.
 ///
-/// Decisions are created directly with `active` status (no Candidate/Proposed
-/// states). They can be related via `supersedes`, `conflictsWith`, and
-/// `dependsOn` edges. Status transitions: active -> superseded (when a newer
-/// Decision supersedes this one). A supersede records the transition time in
+/// Decisions are created directly with `proposed` or `accepted` status (no
+/// Candidate state). They can be related via `supersedes`, `conflictsWith`,
+/// and `dependsOn` edges. Lifecycle transitions are validated against the
+/// vocabulary transition map. A supersede records the transition time in
 /// `zakhor:tombstone`, which the background cleanup uses to enforce its
 /// 30-day staleness window.
 pub struct DecisionModel;
 
 impl DecisionModel {
-    /// Create a new Decision directly with `active` status.
+    /// Create a new Decision directly with `proposed` or `accepted` status.
     ///
     /// When `args.supersedes` names an existing decision, that decision's
     /// status transitions to `superseded` (the documented semantics for the
@@ -101,6 +95,9 @@ impl DecisionModel {
         let decision_uri = Iri::parse(decision_uri_string)
             .map_err(|e| format!("Generated invalid decision URI: {e}"))?;
 
+        if let Some(repository_uri) = &args.repository_uri {
+            ensure_repository_counter(conn, repository_uri)?;
+        }
         let sparql = build_create_decision_sparql(&args, &decision_uri);
         conn.update(&sparql, None::<&Cancellable>)
             .map_err(|e| format!("Failed to create decision: {}", e))?;
@@ -169,19 +166,7 @@ impl DecisionModel {
             )
         })?;
         Self::validate_transition(&current, to)?;
-        let sparql = format!(
-            "{}DELETE {{\n <{}> <{}> ?old_status .\n}}\nINSERT {{\n <{}> <{}> {} .\n}}\nWHERE {{\n <{}> <{}> ?old_status .\n}}",
-            storage_sparql::prefix_declarations(),
-            decision_uri.as_str(),
-            vocab::decision_status_iri().as_str(),
-            decision_uri.as_str(),
-            vocab::decision_status_iri().as_str(),
-            storage_sparql::escape_literal(to),
-            decision_uri.as_str(),
-            vocab::decision_status_iri().as_str(),
-        );
-        conn.update(&sparql, None::<&Cancellable>)
-            .map_err(|e| format!("Failed to transition decision status: {}", e))
+        Self::apply_conditional_transition(conn, decision_uri, &current, to, false)
     }
 
     /// Supersede an existing decision (set its status to `superseded`) and
@@ -198,26 +183,84 @@ impl DecisionModel {
                 decision_uri.as_str()
             )),
             Some(vocab::decision_status::SUPERSEDED) => Ok(()),
-            Some(_) => {
-                let superseded_lit =
-                    storage_sparql::escape_literal(vocab::decision_status::SUPERSEDED);
-                let sparql = format!(
-                    "{}DELETE {{ <{}> <{}> ?old_status . }} \
-                     INSERT {{ <{}> <{}> {} ; <{}> ?superseded_at . }} \
-                     WHERE {{ <{}> <{}> ?old_status . BIND(NOW() AS ?superseded_at) . }}",
-                    storage_sparql::prefix_declarations(),
-                    decision_uri.as_str(),
-                    vocab::decision_status_iri().as_str(),
-                    decision_uri.as_str(),
-                    vocab::decision_status_iri().as_str(),
-                    superseded_lit,
-                    vocab::tombstone_iri().as_str(),
-                    decision_uri.as_str(),
-                    vocab::decision_status_iri().as_str(),
-                );
-                conn.update(&sparql, None::<&Cancellable>)
-                    .map_err(|e| format!("Failed to supersede decision: {}", e))
+            Some(current) => {
+                Self::validate_transition(current, vocab::decision_status::SUPERSEDED)?;
+                Self::apply_conditional_transition(
+                    conn,
+                    decision_uri,
+                    current,
+                    vocab::decision_status::SUPERSEDED,
+                    true,
+                )
             }
+        }
+    }
+
+    /// Apply a status transition only when the decision still has the
+    /// validated source status. The atomic `DELETE/INSERT/WHERE` prevents a
+    /// concurrent writer from overwriting a terminal state. TinySparql does not
+    /// report affected rows from `update`, so verify the result afterward and
+    /// return a conflict error when the conditional write did not take effect.
+    pub(super) fn apply_conditional_transition(
+        conn: &SparqlConnection,
+        decision_uri: &Iri<String>,
+        expected_status: &str,
+        target_status: &str,
+        stamp_tombstone: bool,
+    ) -> Result<(), String> {
+        let expected_lit = storage_sparql::escape_literal(expected_status);
+        let target_lit = storage_sparql::escape_literal(target_status);
+        let insert = if stamp_tombstone {
+            format!(
+                "<{}> <{}> {} ; <{}> ?superseded_at .",
+                decision_uri.as_str(),
+                vocab::decision_status_iri().as_str(),
+                target_lit,
+                vocab::tombstone_iri().as_str(),
+            )
+        } else {
+            format!(
+                "<{}> <{}> {} .",
+                decision_uri.as_str(),
+                vocab::decision_status_iri().as_str(),
+                target_lit,
+            )
+        };
+        let where_clause = if stamp_tombstone {
+            format!(
+                "<{}> <{}> {} .\n BIND(NOW() AS ?superseded_at) .",
+                decision_uri.as_str(),
+                vocab::decision_status_iri().as_str(),
+                expected_lit,
+            )
+        } else {
+            format!(
+                "<{}> <{}> {} .",
+                decision_uri.as_str(),
+                vocab::decision_status_iri().as_str(),
+                expected_lit,
+            )
+        };
+        let sparql = format!(
+            "{}DELETE {{\n <{}> <{}> {} .\n}}\nINSERT {{\n {}\n}}\nWHERE {{\n {}\n}}",
+            storage_sparql::prefix_declarations(),
+            decision_uri.as_str(),
+            vocab::decision_status_iri().as_str(),
+            expected_lit,
+            insert,
+            where_clause,
+        );
+        conn.update(&sparql, None::<&Cancellable>)
+            .map_err(|e| format!("Failed to transition decision status: {}", e))?;
+
+        let actual = Self::query_status(conn, decision_uri)?;
+        if actual.as_deref() == Some(target_status) {
+            Ok(())
+        } else {
+            Err(format!(
+                "status transition conflict: expected {expected_status} -> {target_status}, found {}",
+                actual.as_deref().unwrap_or("<none>")
+            ))
         }
     }
 
@@ -282,15 +325,46 @@ impl DecisionModel {
     }
 }
 
-/// Build SPARQL INSERT for creating a new Decision.
+/// Build SPARQL for creating a new Decision.
+///
+/// Unnumbered decisions use a plain `INSERT DATA`. Decisions attached to a
+/// repository reserve the next number and insert the decision in one atomic
+/// `DELETE/INSERT/WHERE` update, so the counter and decision cannot diverge.
 pub(crate) fn build_create_decision_sparql(
     args: &CreateDecisionArgs,
     decision_uri: &Iri<String>,
 ) -> String {
     let mut sparql = String::with_capacity(2048);
     sparql.push_str(&storage_sparql::prefix_declarations());
-    sparql.push_str("INSERT DATA {\n");
 
+    if let Some(repo) = &args.repository_uri {
+        let repo = repo.as_str();
+        let counter_iri = vocab::repository_next_decision_number_iri().as_str();
+        sparql.push_str(&format!(
+            "DELETE {{\n  <{}> <{}> ?old_number .\n}}\nINSERT {{\n  <{}> <{}> ?next_number .\n",
+            repo, counter_iri, repo, counter_iri,
+        ));
+        push_decision_triples(&mut sparql, args, decision_uri, Some("?next_number"));
+        sparql.push_str(&format!(
+            "}}\nWHERE {{\n  <{}> <{}> ?old_number .\n  BIND(?old_number + 1 AS ?next_number) .\n}}\n",
+            repo, counter_iri,
+        ));
+        return sparql;
+    }
+
+    sparql.push_str("INSERT DATA {\n");
+    push_decision_triples(&mut sparql, args, decision_uri, None);
+    sparql.push_str("}\n");
+    sparql
+}
+
+/// Append the decision's triples for use inside an INSERT template.
+fn push_decision_triples(
+    sparql: &mut String,
+    args: &CreateDecisionArgs,
+    decision_uri: &Iri<String>,
+    number_term: Option<&str>,
+) {
     // Decision node with type and status
     let context_lit = storage_sparql::escape_literal(&args.context);
     let outcome_lit = storage_sparql::escape_literal(&args.outcome);
@@ -307,15 +381,13 @@ pub(crate) fn build_create_decision_sparql(
         vocab::decision_status_iri().as_str(), status_lit,
     ));
 
-    // Per-repository decision number (written only when a number was
-    // assigned by the service layer).
-    if let Some(number) = args.number {
-        let number_lit = format!("\"{}\"^^<{}>", number, XSD_INTEGER);
+    // Per-repository decision number, bound by the atomic counter update.
+    if let Some(number_term) = number_term {
         sparql.push_str(&format!(
             "  <{}> <{}> {} .\n",
             decision_uri.as_str(),
             vocab::decision_number_iri().as_str(),
-            number_lit,
+            number_term,
         ));
     }
 
@@ -399,7 +471,25 @@ pub(crate) fn build_create_decision_sparql(
             repo.as_str(),
         ));
     }
+}
 
-    sparql.push_str("}\n");
-    sparql
+/// Ensure the repository has a counter triple before the atomic decision
+/// creation increments it. `FILTER NOT EXISTS` keeps initialization idempotent
+/// when concurrent callers race to create the first decision.
+fn ensure_repository_counter(
+    conn: &SparqlConnection,
+    repository_uri: &Iri<String>,
+) -> Result<(), String> {
+    let repo = repository_uri.as_str();
+    let counter_iri = vocab::repository_next_decision_number_iri().as_str();
+    let sparql = format!(
+        "{}INSERT {{ <{}> <{}> 0 . }} WHERE {{ FILTER NOT EXISTS {{ <{}> <{}> ?existing . }} }}",
+        storage_sparql::prefix_declarations(),
+        repo,
+        counter_iri,
+        repo,
+        counter_iri,
+    );
+    conn.update(&sparql, None::<&Cancellable>)
+        .map_err(|e| format!("Failed to initialize repository decision counter: {}", e))
 }

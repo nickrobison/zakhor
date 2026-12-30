@@ -120,7 +120,6 @@ fn index_text_for(
         project_uri: None,
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     })
 }
 

@@ -23,7 +23,6 @@ fn test_create_decision_args_struct() {
         project_uri: None,
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     };
     assert_eq!(args.context, "Test context");
     assert_eq!(args.alternatives.len(), 2);
@@ -44,7 +43,6 @@ fn test_build_create_decision_sparql_basic() {
         project_uri: None,
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     };
     let sparql = build_create_decision_sparql(&args, &iri("http://zakhor/ns/decision/test-1"));
     assert!(sparql.contains("INSERT DATA"));
@@ -72,7 +70,6 @@ fn test_build_create_decision_with_relations() {
         project_uri: Some(iri("http://zakhor/ns/project/p1")),
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     };
     let sparql = build_create_decision_sparql(&args, &iri("http://zakhor/ns/decision/test-2"));
     assert!(sparql.contains("supersedes"));
@@ -108,7 +105,6 @@ fn test_decision_index_text_includes_all_narrative_fields() {
         project_uri: None,
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     };
 
     let text = decision_index_text(&args);
@@ -142,7 +138,6 @@ fn test_decision_index_text_omits_empty_alternatives() {
         project_uri: None,
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     };
 
     let text = decision_index_text(&args);
@@ -170,7 +165,6 @@ fn test_decision_index_text_omits_blank_fields() {
         project_uri: None,
         repository_uri: None,
         status: "proposed".into(),
-        number: None,
     };
 
     let text = decision_index_text(&args);
@@ -201,11 +195,12 @@ fn test_build_create_decision_writes_number_and_repository_link() {
         project_uri: None,
         repository_uri: Some(iri("http://zakhor/ns/repository/r1")),
         status: "proposed".into(),
-        number: Some(7),
     };
     let sparql = build_create_decision_sparql(&args, &iri("http://zakhor/ns/decision/d1"));
-    assert!(sparql.contains("decisionNumber"));
-    assert!(sparql.contains("\"7\"^^<http://www.w3.org/2001/XMLSchema#integer>"));
+    assert!(sparql.contains("DELETE"));
+    assert!(sparql.contains("repositoryNextDecisionNumber"));
+    assert!(sparql.contains("BIND(?old_number + 1 AS ?next_number)"));
+    assert!(sparql.contains("<http://zakhor/ns/decisionNumber> ?next_number"));
     assert!(sparql.contains("belongsToRepository"));
 }
 
@@ -218,4 +213,46 @@ fn test_validate_transition_map() {
     assert!(DecisionModel::validate_transition("rejected", "accepted").is_err());
     assert!(DecisionModel::validate_transition("superseded", "accepted").is_err());
     assert!(DecisionModel::validate_transition("accepted", "proposed").is_err());
+}
+
+#[test]
+fn conditional_transition_rejects_stale_source_status() {
+    let conn = zakhor_test_util::test_store("stale-transition");
+    let created = DecisionModel::create(
+        &conn,
+        CreateDecisionArgs {
+            context: "race".into(),
+            outcome: "race outcome".into(),
+            alternatives: vec![],
+            rationale: "race rationale".into(),
+            affects: vec![],
+            derived_from: vec![],
+            supersedes: None,
+            conflicts_with: vec![],
+            depends_on: vec![],
+            project_uri: None,
+            repository_uri: None,
+            status: "proposed".into(),
+        },
+    )
+    .expect("create decision");
+
+    // A second caller wins the race and commits `rejected` after this caller
+    // validated the earlier `proposed` status.
+    DecisionModel::transition_status(&conn, &created.decision_uri, "rejected")
+        .expect("reject decision");
+
+    let err = DecisionModel::apply_conditional_transition(
+        &conn,
+        &created.decision_uri,
+        "proposed",
+        "accepted",
+        false,
+    )
+    .expect_err("stale proposed -> accepted transition must conflict");
+    assert!(err.contains("status transition conflict"), "{err}");
+    assert_eq!(
+        DecisionModel::query_by_status(&conn, "rejected", 10).expect("query rejected"),
+        vec![created.decision_uri]
+    );
 }
