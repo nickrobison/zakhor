@@ -29,3 +29,4 @@ utoipa-swagger-ui = { version = "8", features = ["axum"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+zakhor-test-util = { workspace = true }

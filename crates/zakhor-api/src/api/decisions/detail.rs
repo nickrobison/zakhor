@@ -143,7 +143,7 @@ pub async fn get_decision(
             } else if p == format!("{}decisionRationale", zakhor_prefix) {
                 rationale = o;
             } else if p == format!("{}decisionStatus", zakhor_prefix) {
-                // The decision's real status ("active"/"superseded"), not a
+                // The decision's real status (proposed/accepted/rejected/superseded), not a
                 // hardcoded default (#96).
                 status = o;
             } else if p == nrl_added {
@@ -274,7 +274,7 @@ mod tests {
         let detail = DecisionDetail {
             id: "urn:uuid:abc".to_string(),
             title: "Test".to_string(),
-            status: "active".to_string(),
+            status: "proposed".to_string(),
             created: None,
             modified: None,
             context: "ctx".to_string(),

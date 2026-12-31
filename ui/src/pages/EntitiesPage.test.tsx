@@ -262,7 +262,7 @@ describe("EntityDetailPage", () => {
     mocks.getEntity.mockResolvedValue(mockEntityDetail);
     mocks.getEntityDecisions.mockResolvedValue({
       decisions: [
-        { id: "decision-1", title: "Test decision", status: "active" },
+        { id: "decision-1", title: "Test decision", status: "proposed" },
       ],
       count: 1,
     });

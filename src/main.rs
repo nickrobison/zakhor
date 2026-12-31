@@ -205,6 +205,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     })?;
     let conn = tracker_db::init_db(db_path, &cfg.extraction.relation_labels)?;
+    zakhor_model::background::migrate_legacy_decision_status(&conn)?;
 
     let embedding_enabled = cfg.embedding.enabled;
     let sync_mgr = if cli.rebuild_indexes {

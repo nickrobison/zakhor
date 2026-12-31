@@ -13,8 +13,9 @@
 use gio::Cancellable;
 use oxiri::Iri;
 use tracker::prelude::{SparqlConnectionExtManual, SparqlCursorExtManual};
-use zakhor_model::background::cleanup_stale_data;
+use zakhor_model::background::{cleanup_stale_data, migrate_legacy_decision_status};
 use zakhor_model::decision::{CreateDecisionArgs, DecisionModel};
+use zakhor_test_util::test_store;
 
 /// A tombstone value that is always more than 30 days in the past relative
 /// to `NOW()` at test time.
@@ -22,22 +23,6 @@ const ANCIENT_TOMBSTONE: &str = "2026-01-01T00:00:00Z";
 
 fn iri(value: &str) -> Iri<String> {
     Iri::parse(value.to_owned()).expect("test IRIs should be valid")
-}
-
-/// Build a real Tracker store in a temp dir (same as the app's test harness).
-fn test_store(tag: &str) -> tracker::SparqlConnection {
-    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "zakhor-decision-{tag}-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-    ));
-    let _ = std::fs::remove_dir_all(&path);
-    zakhor_storage::tracker_db::init_db(
-        path.to_str().expect("utf-8 temp path"),
-        &zakhor_common::config::extraction_defaults::default_relation_labels(),
-    )
-    .expect("init test db")
 }
 
 fn args(context: &str) -> CreateDecisionArgs {
@@ -52,6 +37,8 @@ fn args(context: &str) -> CreateDecisionArgs {
         conflicts_with: vec![],
         depends_on: vec![],
         project_uri: None,
+        repository_uri: None,
+        status: "proposed".into(),
     }
 }
 
@@ -110,7 +97,7 @@ fn each_valid_status_returns_its_matching_rows() {
     // Retire the first decision the documented way: supersede it.
     DecisionModel::supersede(&conn, &first.decision_uri).expect("supersede first");
 
-    let active = DecisionModel::query_by_status(&conn, "active", 100).expect("query active");
+    let active = DecisionModel::query_by_status(&conn, "proposed", 100).expect("query proposed");
     let superseded =
         DecisionModel::query_by_status(&conn, "superseded", 100).expect("query superseded");
 
@@ -219,7 +206,7 @@ fn create_with_supersedes_retires_the_prior_decision() {
     };
     let new = DecisionModel::create(&conn, new_args).expect("create new");
 
-    assert_eq!(new.status, "active", "the new decision is active");
+    assert_eq!(new.status, "proposed", "the new decision is proposed");
     assert_eq!(
         status_of(&conn, old.decision_uri.as_str()).as_deref(),
         Some("superseded"),
@@ -260,7 +247,7 @@ fn create_with_failing_supersede_keeps_decision_and_reports_warning() {
     )
     .expect("the decision itself must still be created");
 
-    assert_eq!(result.status, "active");
+    assert_eq!(result.status, "proposed");
     let warning = result
         .supersedes_warning
         .expect("a failed supersede must surface a warning");
@@ -272,12 +259,24 @@ fn create_with_failing_supersede_keeps_decision_and_reports_warning() {
     // The new decision is durable and active; the bogus target is untouched.
     assert_eq!(
         status_of(&conn, result.decision_uri.as_str()).as_deref(),
-        Some("active"),
-        "the new decision must remain durable and active"
+        Some("proposed"),
+        "the new decision must remain durable and proposed"
     );
     assert!(
         status_of(&conn, bogus.as_str()).is_none(),
         "the non-decision target must not be modified"
+    );
+    let edges = ask(
+        &conn,
+        &format!(
+            "PREFIX zakhor: <http://zakhor/ns/> \
+             SELECT ?o WHERE {{ <{}> zakhor:supersedes ?o . }}",
+            result.decision_uri.as_str()
+        ),
+    );
+    assert!(
+        edges.is_empty(),
+        "a failed supersede must not persist the edge, got {edges:?}"
     );
 }
 
@@ -354,7 +353,7 @@ fn cleanup_reports_stale_decisions_but_never_touches_active_ones() {
     );
     assert_eq!(
         status_of(&conn, active.decision_uri.as_str()).as_deref(),
-        Some("active")
+        Some("proposed")
     );
 }
 
@@ -383,7 +382,10 @@ fn created_sort_is_backed_by_nrl_added() {
         panic!("expected exactly one decision, got {rows:?}")
     };
     assert_eq!(row[0], d.decision_uri.as_str());
-    assert_eq!(row[1], "active", "the real status is bound, not a default");
+    assert_eq!(
+        row[1], "proposed",
+        "the real status is bound, not a default"
+    );
     assert!(
         !row[2].is_empty(),
         "nrl:added (the created sort key) must be bound"
@@ -426,7 +428,10 @@ fn list_handler_query_shape_binds_outcome_and_search() {
             !row[1].is_empty(),
             "every list row must carry its outcome as the title, got {row:?}"
         );
-        assert_eq!(row[2], "active", "the real status is bound, not a default");
+        assert_eq!(
+            row[2], "proposed",
+            "the real status is bound, not a default"
+        );
     }
 
     // The `q` filter must actually match, not filter everything out.
@@ -442,4 +447,164 @@ fn list_handler_query_shape_binds_outcome_and_search() {
     );
     assert_eq!(search.len(), 1, "search must match the decision outcome");
     assert_eq!(search[0][0], alpha.decision_uri.as_str());
+}
+
+// ---------------------------------------------------------------------------
+// Status contract: create accepts proposed/accepted only; legacy `active`
+// is migrated to `accepted` by the one-time backfill (#115).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn create_rejects_legacy_active_status() {
+    let conn = test_store("legacy-active-rejected");
+    let mut a = args("x");
+    a.status = "active".into();
+    assert!(
+        DecisionModel::create(&conn, a).is_err(),
+        "create must reject legacy active status"
+    );
+}
+
+#[test]
+fn migrate_legacy_active_status_backfills_to_accepted() {
+    let conn = test_store("legacy-migrate");
+    let d = iri("urn:uuid:99999999-8888-7777-6666-555555555555");
+    let insert = format!(
+        "PREFIX zakhor: <http://zakhor/ns/> \
+         PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> \
+         INSERT DATA {{ <{}> rdf:type <{}> ; <{}> \"active\" . }}",
+        d.as_str(),
+        "http://zakhor/ns/Decision",
+        "http://zakhor/ns/decisionStatus"
+    );
+    conn.update(&insert, None::<&Cancellable>)
+        .expect("insert legacy decision");
+    let migrated = migrate_legacy_decision_status(&conn).expect("migration");
+    assert_eq!(migrated, 1);
+    assert_eq!(
+        status_of(&conn, d.as_str()).as_deref(),
+        Some("accepted"),
+        "legacy active must become accepted"
+    );
+}
+
+#[test]
+fn transition_status_enforces_lifecycle_map() {
+    let conn = test_store("transition-map");
+    let d = DecisionModel::create(&conn, args("x")).expect("create proposed");
+    assert_eq!(
+        status_of(&conn, d.decision_uri.as_str()).as_deref(),
+        Some("proposed")
+    );
+
+    // proposed -> accepted is legal.
+    DecisionModel::transition_status(&conn, &d.decision_uri, "accepted")
+        .expect("proposed -> accepted");
+    assert_eq!(
+        status_of(&conn, d.decision_uri.as_str()).as_deref(),
+        Some("accepted")
+    );
+
+    // accepted -> rejected is illegal.
+    assert!(DecisionModel::transition_status(&conn, &d.decision_uri, "rejected").is_err());
+    // accepted -> proposed is illegal.
+    assert!(DecisionModel::transition_status(&conn, &d.decision_uri, "proposed").is_err());
+
+    // A fresh decision can be rejected directly from proposed.
+    let e = DecisionModel::create(&conn, args("y")).expect("create proposed 2");
+    DecisionModel::transition_status(&conn, &e.decision_uri, "rejected")
+        .expect("proposed -> rejected");
+    assert_eq!(
+        status_of(&conn, e.decision_uri.as_str()).as_deref(),
+        Some("rejected")
+    );
+}
+
+#[test]
+fn supersede_rejects_terminal_rejected_decisions() {
+    let conn = test_store("supersede-terminal");
+    let d = DecisionModel::create(&conn, args("terminal")).expect("create");
+    DecisionModel::transition_status(&conn, &d.decision_uri, "rejected").expect("reject");
+
+    let err = DecisionModel::supersede(&conn, &d.decision_uri)
+        .expect_err("rejected is terminal and cannot be superseded");
+    assert!(
+        err.contains("invalid transition rejected -> superseded"),
+        "unexpected error: {err}"
+    );
+    assert_eq!(
+        status_of(&conn, d.decision_uri.as_str()).as_deref(),
+        Some("rejected")
+    );
+    assert!(
+        tombstone_of(&conn, d.decision_uri.as_str()).is_none(),
+        "failed supersede must not write a tombstone"
+    );
+
+    let replacement = DecisionModel::create(
+        &conn,
+        CreateDecisionArgs {
+            supersedes: Some(d.decision_uri.clone()),
+            ..args("replacement")
+        },
+    )
+    .expect("replacement decision is still durable");
+    let warning = replacement
+        .supersedes_warning
+        .expect("create(supersedes) must surface the rejected transition");
+    assert!(
+        warning.contains("invalid transition rejected -> superseded"),
+        "unexpected warning: {warning}"
+    );
+    assert_eq!(
+        status_of(&conn, d.decision_uri.as_str()).as_deref(),
+        Some("rejected")
+    );
+    let edges = ask(
+        &conn,
+        &format!(
+            "PREFIX zakhor: <http://zakhor/ns/> \
+             SELECT ?o WHERE {{ <{}> zakhor:supersedes ?o . }}",
+            replacement.decision_uri.as_str()
+        ),
+    );
+    assert!(
+        edges.is_empty(),
+        "create must not persist a supersedes edge when the target is rejected, got {edges:?}"
+    );
+}
+
+#[test]
+fn concurrent_transitions_cannot_overwrite_terminal_state() {
+    let conn = test_store("transition-race");
+    let d = DecisionModel::create(&conn, args("race")).expect("create");
+    let barrier = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|scope| {
+        let barrier = &barrier;
+        let conn = &conn;
+        let uri = &d.decision_uri;
+        let accepted = scope.spawn(move || {
+            barrier.wait();
+            DecisionModel::transition_status(conn, uri, "accepted")
+        });
+        let rejected = scope.spawn(move || {
+            barrier.wait();
+            DecisionModel::transition_status(conn, uri, "rejected")
+        });
+        vec![
+            accepted.join().expect("accepted worker"),
+            rejected.join().expect("rejected worker"),
+        ]
+    });
+
+    let successes = results.iter().filter(|result| result.is_ok()).count();
+    assert_eq!(
+        successes, 1,
+        "exactly one competing transition may win: {results:?}"
+    );
+    let final_status = status_of(&conn, d.decision_uri.as_str()).expect("final status");
+    assert!(
+        final_status == "accepted" || final_status == "rejected",
+        "unexpected final status: {final_status}"
+    );
 }

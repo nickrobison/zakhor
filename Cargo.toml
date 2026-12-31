@@ -8,6 +8,7 @@ zakhor-common = { path = "crates/zakhor-common" }
 zakhor-model = { path = "crates/zakhor-model" }
 zakhor-search = { path = "crates/zakhor-search" }
 zakhor-storage = { path = "crates/zakhor-storage" }
+zakhor-test-util = { path = "crates/zakhor-test-util" }
 
 axum = "0.7"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

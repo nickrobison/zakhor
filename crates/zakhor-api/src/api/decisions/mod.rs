@@ -27,7 +27,9 @@ fn clamp_limit(limit: u32) -> u32 {
 /// instead of silently returning empty result sets.
 fn validate_status(status: Option<&str>) -> Result<Option<String>, ApiError> {
     match status {
-        None | Some("active" | "superseded") => Ok(status.map(str::to_string)),
+        None | Some("proposed" | "accepted" | "rejected" | "superseded") => {
+            Ok(status.map(str::to_string))
+        }
         Some(other) => Err(ApiError::bad_request(format!("invalid status: {other}"))),
     }
 }
@@ -324,17 +326,18 @@ mod tests {
     #[test]
     fn test_validate_status_accepts_supported_values() {
         assert_eq!(validate_status(None).unwrap(), None);
-        assert_eq!(
-            validate_status(Some("active")).unwrap(),
-            Some("active".to_string())
-        );
-        assert_eq!(
-            validate_status(Some("superseded")).unwrap(),
-            Some("superseded".to_string())
-        );
+        for status in ["proposed", "accepted", "rejected", "superseded"] {
+            assert_eq!(
+                validate_status(Some(status)).unwrap(),
+                Some(status.to_string())
+            );
+        }
+        // `active` is legacy-only: the one-time migration backfills it to
+        // `accepted`, after which the honest-status contract rejects it.
+        assert!(validate_status(Some("active")).is_err());
         // Statuses that never exist in the model are rejected rather than
         // silently matching zero rows (#96).
-        assert!(validate_status(Some("proposed")).is_err());
+        assert!(validate_status(Some("archived")).is_err());
         assert!(validate_status(Some("archived")).is_err());
         assert!(validate_status(Some("invalid")).is_err());
     }
@@ -455,12 +458,12 @@ mod tests {
         let summary = DecisionSummary {
             id: "urn:uuid:abc".to_string(),
             title: "Test decision".to_string(),
-            status: "active".to_string(),
+            status: "proposed".to_string(),
             created: None,
             modified: None,
         };
         assert_eq!(summary.id, "urn:uuid:abc");
-        assert_eq!(summary.status, "active");
+        assert_eq!(summary.status, "proposed");
     }
 
     #[test]

@@ -16,6 +16,8 @@ import pytest
 from mcp import ClientSession
 from mcp.types import CallToolResult, TextContent
 
+from mcp_helpers import assert_decision_model_properties
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -305,35 +307,7 @@ async def test_decision_model(mcp_session: ClientSession) -> None:
         f"Expected decision text in outcome triple, got: {outcome_triples}"
     )
 
-    # Check zakhor:decisionContext
-    context_triples = [
-        t
-        for t in triples
-        if t["subject"] == decision_uri and t["predicate"] == f"{ZAKHOR}decisionContext"
-    ]
-    assert len(context_triples) >= 1, f"Expected zakhor:decisionContext, got: {triples}"
-
-    # Check zakhor:decisionRationale
-    rationale_triples = [
-        t
-        for t in triples
-        if t["subject"] == decision_uri
-        and t["predicate"] == f"{ZAKHOR}decisionRationale"
-    ]
-    assert len(rationale_triples) >= 1, (
-        f"Expected zakhor:decisionRationale, got: {triples}"
-    )
-
-    # Check zakhor:alternative for each alternative
-    alt_triples = [
-        t
-        for t in triples
-        if t["subject"] == decision_uri and t["predicate"] == f"{ZAKHOR}alternative"
-    ]
-    assert len(alt_triples) >= len(alternatives), (
-        f"Expected {len(alternatives)} alternative triples, got {len(alt_triples)}: "
-        f"{alt_triples}"
-    )
+    assert_decision_model_properties(triples, decision_uri, alternatives)
 
 
 # ===================================================================

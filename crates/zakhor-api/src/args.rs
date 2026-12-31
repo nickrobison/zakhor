@@ -33,6 +33,11 @@ pub struct RecordDecisionArgs {
     pub rationale: String,
     /// Optional project URI to associate this decision with.
     pub project_uri: Option<String>,
+    /// Optional repository URI; when present the decision gets the next
+    /// per-repository number.
+    pub repository_uri: Option<String>,
+    /// Optional initial status: `proposed` (default) or `accepted`.
+    pub status: Option<String>,
     /// Optional URI of an existing decision this one supersedes. The target's
     /// status transitions to `superseded` and its transition time is recorded
     /// in `zakhor:tombstone`.
@@ -115,6 +120,12 @@ pub struct RecordDecisionResponse {
     #[schemars(with = "String")]
     #[schema(value_type = String)]
     pub decision_uri: Iri<String>,
+    /// Per-repository decision number; present for repository-backed creates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    /// Repository-qualified ADR code, e.g. `my-repo-0007`; never stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// Present when the decision was stored but its `supersedes` transition
     /// failed. The decision is durable; callers must not retry.
     #[serde(skip_serializing_if = "Option::is_none")]
