@@ -50,7 +50,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.7.1",
     "eslint": "^9.38.0",
-    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^16.4.0",
     "jsdom": "^27.2.0",
